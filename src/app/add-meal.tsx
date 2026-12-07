@@ -1,0 +1,350 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { ArrowLeft, ArrowRight, Bookmark, Clock, Search } from 'lucide-react-native';
+import React, { useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { MealCard } from '@/components/MealCard';
+import { SegmentedControl, type SegmentOption } from '@/components/SegmentedControl';
+import { MaxContentWidth, Radius, Spacing, Typography } from '@/constants/theme';
+import { useNutrition } from '@/context/NutritionContext';
+import { useAppTheme } from '@/context/ThemeContext';
+import type { FoodItem } from '@/types/nutrition';
+import { formatEarlierTimestamp, getTodayDateKey } from '@/utils/date';
+
+type SourceTab = 'saved' | 'earlier';
+
+export default function AddMealScreen() {
+  const { colors } = useAppTheme();
+  const { replaceId, initialQuery } = useLocalSearchParams<{
+    replaceId?: string;
+    initialQuery?: string;
+  }>();
+  const {
+    savedMeals,
+    earlierMeals,
+    macroTargets,
+    addMeal,
+    analyzeMealQuery,
+    updateMealItems,
+    removeSavedMeal,
+    activeStatus,
+  } = useNutrition();
+
+  const [query, setQuery] = useState(() => initialQuery ?? '');
+  const [sourceTab, setSourceTab] = useState<SourceTab>('saved');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+
+  const todayKey = getTodayDateKey();
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const segmentOptions = useMemo<SegmentOption<SourceTab>[]>(
+    () => [
+      {
+        key: 'saved',
+        label: 'Saved meals',
+        icon: (color) => <Bookmark size={15} color={color} />,
+      },
+      {
+        key: 'earlier',
+        label: 'Added earlier',
+        icon: (color) => <Clock size={15} color={color} />,
+      },
+    ],
+    []
+  );
+
+  const filteredSaved = useMemo(() => {
+    if (!normalizedQuery) return savedMeals;
+    return savedMeals.filter((meal) =>
+      meal.items.some((item) => item.name.toLowerCase().includes(normalizedQuery))
+    );
+  }, [savedMeals, normalizedQuery]);
+
+  const filteredEarlier = useMemo(() => {
+    if (!normalizedQuery) return earlierMeals;
+    return earlierMeals.filter((meal) =>
+      meal.items.some((item) => item.name.toLowerCase().includes(normalizedQuery))
+    );
+  }, [earlierMeals, normalizedQuery]);
+
+  const handleSubmitQuery = async () => {
+    if (!query.trim() || isSubmitting) return;
+    setIsSubmitting(true);
+    setIsAnalyzing(true);
+    try {
+      const analysis = await analyzeMealQuery(query);
+      setIsAnalyzing(false);
+      if (analysis.items.length === 0) {
+        Alert.alert('Could not identify food', analysis.error ?? 'Please enter a food or meal.');
+        return;
+      }
+      if (replaceId) await updateMealItems(replaceId, analysis.items);
+      else await addMeal(analysis.items, activeStatus);
+      if (analysis.error) {
+        Alert.alert('Some foods were skipped', analysis.error);
+      }
+      router.back();
+    } catch (error) {
+      Alert.alert(
+        'Meal analysis failed',
+        error instanceof Error ? error.message : 'Please check your connection and try again.'
+      );
+    } finally {
+      setIsAnalyzing(false);
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAddTemplate = async (items: FoodItem[]) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      if (replaceId) await updateMealItems(replaceId, items);
+      else await addMeal(items, activeStatus);
+      router.back();
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleRemoveSaved = (savedId: string) => {
+    Alert.alert('Remove Saved Meal', 'Delete this meal from saved meals?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          removeSavedMeal(savedId);
+        },
+      },
+    ]);
+  };
+
+  return (
+    <SafeAreaView
+      edges={['top', 'bottom']}
+      style={[styles.safeArea, { backgroundColor: colors.background }]}>
+      <KeyboardAvoidingView
+        style={styles.pageContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.searchHeader}>
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            style={({ pressed }) => [styles.backButton, { opacity: pressed ? 0.65 : 1 }]}>
+            <ArrowLeft size={22} color={colors.text} />
+          </Pressable>
+
+          <View
+            style={[
+              styles.inputWrapper,
+              {
+                backgroundColor: colors.background,
+                borderColor: colors.borderStrong,
+              },
+            ]}>
+            <Search size={18} color={colors.textSecondary} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder={replaceId ? 'What would you like instead?' : 'What did you eat?'}
+              placeholderTextColor={colors.textMuted}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={handleSubmitQuery}
+              style={[styles.textInput, { color: colors.text }]}
+            />
+          </View>
+
+          <Pressable
+            onPress={handleSubmitQuery}
+            disabled={!query.trim() || isSubmitting}
+            accessibilityRole="button"
+            accessibilityLabel="Submit food entry"
+            style={({ pressed }) => [
+              styles.submitButton,
+              {
+                backgroundColor: colors.actionPrimary,
+                opacity: !query.trim() || isSubmitting ? 0.4 : pressed ? 0.8 : 1,
+              },
+            ]}>
+            {isSubmitting ? (
+              <ActivityIndicator size="small" color={colors.actionPrimaryText} />
+            ) : (
+              <ArrowRight size={20} color={colors.actionPrimaryText} strokeWidth={2.2} />
+            )}
+          </Pressable>
+        </View>
+
+        <View style={styles.segmentContainer}>
+          <SegmentedControl
+            options={segmentOptions}
+            value={sourceTab}
+            onChange={setSourceTab}
+          />
+        </View>
+
+        {isAnalyzing ? (
+          <View style={[styles.analysisNotice, { borderColor: colors.border }]}>
+            <ActivityIndicator size="small" color={colors.consumed} />
+            <Text style={[styles.analysisText, { color: colors.textSecondary }]}>
+              Analyzing meal calories and macros…
+            </Text>
+          </View>
+        ) : null}
+
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}>
+          {sourceTab === 'saved' ? (
+            filteredSaved.length === 0 ? (
+              <View
+                style={[
+                  styles.emptyCard,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}>
+                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                  No saved meals match &ldquo;{query.trim()}&rdquo;. Press the arrow button to add
+                  it directly.
+                </Text>
+              </View>
+            ) : (
+              filteredSaved.map((saved) => (
+                <MealCard
+                  key={saved.id}
+                  items={saved.items}
+                  targets={macroTargets}
+                  footerVariant="saved"
+                  onAdd={() => handleAddTemplate(saved.items)}
+                  onPressSavedBadge={() => handleRemoveSaved(saved.id)}
+                />
+              ))
+            )
+          ) : filteredEarlier.length === 0 ? (
+            <View
+              style={[
+                styles.emptyCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}>
+              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                No earlier meals match &ldquo;{query.trim()}&rdquo;. Press the arrow button to add
+                it directly.
+              </Text>
+            </View>
+          ) : (
+            filteredEarlier.map((entry) => (
+              <MealCard
+                key={entry.id}
+                items={entry.items}
+                targets={macroTargets}
+                footerVariant="earlier"
+                timestampLabel={formatEarlierTimestamp(entry.loggedAt, todayKey)}
+                onAdd={() => handleAddTemplate(entry.items)}
+              />
+            ))
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  pageContainer: {
+    flex: 1,
+    width: '100%',
+    maxWidth: MaxContentWidth,
+  },
+  searchHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+  },
+  backButton: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inputWrapper: {
+    flex: 1,
+    height: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.md,
+  },
+  textInput: {
+    flex: 1,
+    fontSize: Typography.md,
+    height: '100%',
+  },
+  submitButton: {
+    width: 42,
+    height: 42,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentContainer: {
+    paddingHorizontal: Spacing.lg,
+    paddingBottom: Spacing.md,
+  },
+  analysisNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginHorizontal: Spacing.lg,
+    marginBottom: Spacing.md,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+  },
+  analysisText: {
+    fontSize: Typography.sm,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: Spacing.lg,
+    paddingBottom: Spacing.xxl,
+    gap: Spacing.md,
+  },
+  emptyCard: {
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    padding: Spacing.xl,
+    alignItems: 'center',
+  },
+  emptyText: {
+    fontSize: Typography.sm,
+    textAlign: 'center',
+  },
+});
