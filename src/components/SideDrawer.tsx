@@ -6,6 +6,7 @@ import {
   Moon,
   Sun,
   User,
+  Cloud,
 } from 'lucide-react-native';
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -13,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Radius, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/context/ThemeContext';
+import { useAuth } from '@/context/AuthContext';
 
 interface SideDrawerProps {
   visible: boolean;
@@ -32,6 +34,7 @@ export function SideDrawer({
   onNavigateAccount,
 }: SideDrawerProps) {
   const { colors, resolvedTheme, toggleTheme } = useAppTheme();
+  const { user, isReady } = useAuth();
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -84,6 +87,34 @@ export function SideDrawer({
               <Text style={[styles.menuLabel, { color: colors.text }]}>Progress Report</Text>
             </Pressable>
           </View>
+
+          {isReady && !user ? (
+            <Pressable
+              onPress={() => {
+                onClose();
+                onNavigateAccount();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Sign in to sync your data across devices"
+              style={({ pressed }) => [
+                styles.syncPrompt,
+                {
+                  backgroundColor: colors.brandBg,
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}>
+              <View style={[styles.syncIcon, { backgroundColor: colors.surface }]}>
+                <Cloud size={18} color={colors.brandIcon} />
+              </View>
+              <View style={styles.syncCopy}>
+                <Text style={[styles.syncTitle, { color: colors.text }]}>Sync your data</Text>
+                <Text style={[styles.syncDescription, { color: colors.textSecondary }]}>
+                  Sign in to save meals and progress to your account across devices.
+                </Text>
+              </View>
+            </Pressable>
+          ) : null}
 
           <View style={styles.bottomSection}>
             <Pressable
@@ -182,6 +213,25 @@ const styles = StyleSheet.create({
     fontSize: Typography.base,
     fontWeight: '500',
   },
+  syncPrompt: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+    marginTop: Spacing.lg,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderRadius: Radius.lg,
+  },
+  syncIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  syncCopy: { flex: 1, gap: Spacing.xxs },
+  syncTitle: { fontSize: Typography.sm, fontWeight: '700' },
+  syncDescription: { fontSize: Typography.xs, lineHeight: 17 },
   themeRow: {
     flexDirection: 'row',
     alignItems: 'center',

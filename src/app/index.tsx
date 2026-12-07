@@ -239,13 +239,13 @@ export default function HomeScreen() {
         onChangeTime={setTimeEntry}
       />
       <MealTimeModal
-        key={timeEntry?.id ?? 'closed'}
+        key={`meal-time-${timeEntry?.id ?? 'closed'}`}
         entry={timeEntry}
         onClose={() => setTimeEntry(null)}
         onSave={handleSaveMealTime}
       />
       <MealPortionModal
-        key={portionEntry?.id ?? 'closed'}
+        key={`meal-portion-${portionEntry?.id ?? 'closed'}`}
         entry={portionEntry}
         onClose={() => setPortionEntry(null)}
         onSave={handleSaveMealPortion}

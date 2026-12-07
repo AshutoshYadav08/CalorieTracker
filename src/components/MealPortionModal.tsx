@@ -6,6 +6,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { MaxContentWidth, Radius, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/context/ThemeContext';
 import type { MealEntry } from '@/types/nutrition';
+import { formatMacroValue, formatNumber, scaleMacroTotals, sumFoodItems } from '@/utils/nutrition';
 
 interface MealPortionModalProps {
   entry: MealEntry | null;
@@ -51,6 +52,13 @@ export function MealPortionModal({ entry, onClose, onSave }: MealPortionModalPro
   const knobX = CENTER + Math.cos(knobAngle) * RADIUS;
   const knobY = CENTER + Math.sin(knobAngle) * RADIUS;
   const mealLabel = entry?.name?.trim() || entry?.items.map((item) => item.name).join(' + ');
+  const portionTotals = scaleMacroTotals(sumFoodItems(entry?.items ?? []), portion);
+  const nutritionStats = [
+    { label: 'Calories', value: `${formatNumber(portionTotals.calories)} kcal` },
+    { label: 'Carbs', value: `${formatMacroValue(portionTotals.carbs)} g` },
+    { label: 'Protein', value: `${formatMacroValue(portionTotals.protein)} g` },
+    { label: 'Fat', value: `${formatMacroValue(portionTotals.fat)} g` },
+  ];
 
   const handleAccessibilityAction = (name: string) => {
     if (name === 'increment') setPortion((value) => Math.min(100, value + 1));
@@ -120,6 +128,15 @@ export function MealPortionModal({ entry, onClose, onSave }: MealPortionModalPro
             Drag around the circle or choose a preset. Only this share of the meal’s calories and macros will count.
           </Text>
 
+          <View style={[styles.nutritionBreakdown, { backgroundColor: colors.surface }]}>
+            {nutritionStats.map((stat) => (
+              <View key={stat.label} style={styles.nutritionStat}>
+                <Text style={[styles.nutritionLabel, { color: colors.textSecondary }]}>{stat.label}</Text>
+                <Text style={[styles.nutritionValue, { color: colors.text }]}>{stat.value}</Text>
+              </View>
+            ))}
+          </View>
+
           <View style={styles.presets}>
             {PRESETS.map((preset) => {
               const selected = portion === preset.value;
@@ -173,6 +190,10 @@ const styles = StyleSheet.create({
   percentValue: { fontSize: 36, fontWeight: '800' },
   percentLabel: { fontSize: Typography.sm, marginTop: -Spacing.xs },
   helper: { fontSize: Typography.xs, lineHeight: 17, textAlign: 'center' },
+  nutritionBreakdown: { flexDirection: 'row', borderRadius: Radius.md, paddingVertical: Spacing.sm, paddingHorizontal: Spacing.xs },
+  nutritionStat: { flex: 1, minWidth: 0, alignItems: 'center', gap: 2 },
+  nutritionLabel: { fontSize: 9, fontWeight: '500' },
+  nutritionValue: { fontSize: Typography.xs, fontWeight: '700' },
   presets: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
   preset: { flexGrow: 1, flexBasis: '23%', minHeight: 50, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.md, paddingHorizontal: Spacing.xs, gap: 1 },
   presetPercent: { fontSize: Typography.sm, fontWeight: '700' },
