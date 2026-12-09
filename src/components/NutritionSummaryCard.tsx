@@ -1,6 +1,6 @@
+import { AppText as Text } from '@/components/AppText';
 import { Flame, PieChart } from 'lucide-react-native';
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { DualProgressBar } from '@/components/DualProgressBar';
 import { Radius, Spacing, Typography } from '@/constants/theme';
@@ -35,7 +35,7 @@ export function NutritionSummaryCard({
     ];
 
     return (
-      <View style={[styles.compactCard, { backgroundColor: colors.surface }]}>
+      <View style={[styles.compactCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         {compactStats.map((stat) => (
           <View key={stat.label} style={styles.compactStat}>
             <Text style={[styles.compactLabel, { color: colors.textSecondary }]}>{stat.label}</Text>
@@ -73,7 +73,7 @@ export function NutritionSummaryCard({
   ] as const;
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.surface }]}>
+    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <View style={styles.sectionHeader}>
         <Flame size={18} color={colors.consumed} fill={colors.consumed} />
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Calories</Text>
@@ -150,9 +150,10 @@ export function NutritionSummaryCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: Radius.lg,
+    borderRadius: Radius.xl,
     padding: Spacing.lg,
     gap: Spacing.sm,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -206,7 +207,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   macroNumbers: {
-    fontSize: 9,
+    fontSize: 12,
   },
   macroBold: {
     fontWeight: '700',
@@ -217,10 +218,11 @@ const styles = StyleSheet.create({
   compactCard: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    borderRadius: Radius.md,
+    borderRadius: Radius.lg,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
     gap: Spacing.xs,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   compactStat: {
     flex: 1,

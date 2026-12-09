@@ -1,6 +1,7 @@
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppText as Text } from '@/components/AppText';
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { MaxContentWidth, Radius, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/context/ThemeContext';
@@ -53,7 +54,7 @@ export function MealTimeModal({ entry, onClose, onSave }: MealTimeModalProps) {
     <Modal visible={Boolean(entry)} transparent animationType="fade" onRequestClose={onClose}>
       <View style={[styles.backdrop, { backgroundColor: colors.backdrop }]}>
         <View style={[styles.card, { backgroundColor: colors.background, borderColor: colors.border }]}>
-          <Text style={[styles.title, { color: colors.text }]}>Change meal time</Text>
+          <Text style={[styles.title, { color: colors.text }]}>Change food time</Text>
           {mealLabel ? (
             <Text style={[styles.mealName, { color: colors.textSecondary }]} numberOfLines={2}>
               {mealLabel}

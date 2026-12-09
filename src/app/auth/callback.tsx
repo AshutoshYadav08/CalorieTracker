@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import { AppText as Text } from '@/components/AppText';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '@/context/ThemeContext';
@@ -28,7 +29,7 @@ export default function AuthCallbackScreen() {
     error_description?: string;
     error?: string;
   }>();
-  const [message, setMessage] = useState('Completing Google sign-in…');
+  const [message, setMessage] = useState('Completing Google sign-inâ€¦');
 
   useEffect(() => {
     let active = true;
@@ -72,7 +73,7 @@ export default function AuthCallbackScreen() {
     };
   }, [code, errorDescription, error]);
 
-  const hasError = message !== 'Completing Google sign-in…';
+  const hasError = message !== 'Completing Google sign-inâ€¦';
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>

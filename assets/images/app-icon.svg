@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+
+<defs>
+  <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFFFFF"/>
+    <stop offset="1" stop-color="#E4E7EA"/>
+  </linearGradient>
+  <linearGradient id="bowl" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#22D67A"/>
+    <stop offset="1" stop-color="#0FB981"/>
+  </linearGradient>
+  <linearGradient id="food" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#7BF0A8"/>
+    <stop offset="1" stop-color="#3DDC8C"/>
+  </linearGradient>
+</defs>
+<rect width="1024" height="1024" fill="#1F2023"/>
+<g transform="translate(512 512) scale(0.92) translate(-512 -496)">
+<rect x="222" y="124" width="580" height="680" rx="30" fill="url(#page)"/>
+<g stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="36">
+  <path d="M312 275 L338 304 L410 232" stroke="#1F2023"/>
+  <path d="M312 425 L338 454 L410 382" stroke="#BDC1C4"/>
+</g>
+<rect x="444" y="252" width="288" height="62" rx="31" fill="#1F2023"/>
+<rect x="444" y="404" width="288" height="62" rx="31" fill="#BDC1C4"/>
+<rect x="444" y="556" width="288" height="62" rx="31" fill="#BDC1C4"/>
+<circle cx="512" cy="690" r="222" fill="url(#bowl)"/>
+<circle cx="512" cy="690" r="160" fill="url(#food)"/>
+<circle cx="512" cy="690" r="160" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="8"/>
+<circle cx="470" cy="650" r="34" fill="#FF8A3D"/>
+<circle cx="570" cy="700" r="28" fill="#10A36B" opacity="0.7"/>
+<circle cx="480" cy="750" r="24" fill="#FFD15C"/>
+<circle cx="545" cy="625" r="18" fill="#10A36B" opacity="0.7"/>
+<g fill="#22D67A">
+  <rect x="168" y="500" width="24" height="130" rx="12"/>
+  <rect x="203" y="500" width="24" height="130" rx="12"/>
+  <rect x="238" y="500" width="24" height="130" rx="12"/>
+  <rect x="168" y="590" width="94" height="70" rx="30"/>
+  <rect x="197" y="650" width="36" height="250" rx="18"/>
+  <path d="M800 500 C856 512 862 610 852 662 H800 Z"/>
+  <rect x="804" y="640" width="44" height="260" rx="22"/>
+</g></g>
+</svg>

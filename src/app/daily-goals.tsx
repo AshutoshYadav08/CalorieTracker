@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Calculator } from 'lucide-react-native';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaxContentWidth, Radius, Spacing, Typography } from '@/constants/theme';
 import { useNutrition } from '@/context/NutritionContext';
 import { useAppTheme } from '@/context/ThemeContext';
+import { markGoalsOnboardingDone } from '@/services/onboarding';
 import { computeMacroTargets } from '@/utils/nutrition';
 
 function parseNumericInput(text: string): number {
@@ -27,6 +28,8 @@ function parseNumericInput(text: string): number {
 export default function DailyGoalsScreen() {
   const { colors } = useAppTheme();
   const { goals, updateGoals } = useNutrition();
+  const { onboarding } = useLocalSearchParams<{ onboarding?: string }>();
+  const isOnboarding = onboarding === '1';
 
   const [caloriesInput, setCaloriesInput] = useState(String(goals.calories));
   const [carbsInput, setCarbsInput] = useState(String(goals.carbsPercent));
@@ -98,6 +101,19 @@ export default function DailyGoalsScreen() {
     router.back();
   };
 
+  const handleContinue = async () => {
+    if (!isValid) {
+      Alert.alert(
+        'Check Macro Percentages',
+        `Carbs, Protein, and Fat percentages currently total ${percentTotal}%. They must equal 100% to continue.`
+      );
+      return;
+    }
+    await updateGoals(parsedGoals);
+    await markGoalsOnboardingDone();
+    router.replace('/');
+  };
+
   const handleOpenCalculator = () => {
     router.push('/calorie-calculator');
   };
@@ -109,16 +125,25 @@ export default function DailyGoalsScreen() {
       <KeyboardAvoidingView
         style={styles.pageContainer}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.header}>
-          <Pressable
-            onPress={handleBack}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            style={({ pressed }) => [styles.backButton, { opacity: pressed ? 0.65 : 1 }]}>
-            <ArrowLeft size={22} color={colors.text} />
-          </Pressable>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>Daily Goals</Text>
+        <View style={[styles.header, isOnboarding && styles.headerOnboarding]}>
+          {isOnboarding ? null : (
+            <Pressable
+              onPress={handleBack}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              style={({ pressed }) => [styles.backButton, { opacity: pressed ? 0.65 : 1 }]}>
+              <ArrowLeft size={22} color={colors.text} />
+            </Pressable>
+          )}
+          <Text
+            style={[
+              styles.headerTitle,
+              isOnboarding && styles.headerTitleOnboarding,
+              { color: colors.text },
+            ]}>
+            {isOnboarding ? 'Set your daily Calorie Goal' : 'Daily Goals'}
+          </Text>
         </View>
 
         <ScrollView
@@ -210,6 +235,24 @@ export default function DailyGoalsScreen() {
             </Text>
           ) : null}
         </ScrollView>
+
+        {isOnboarding ? (
+          <View style={styles.footer}>
+            <Pressable
+              onPress={handleContinue}
+              accessibilityRole="button"
+              accessibilityLabel="Continue"
+              style={({ pressed }) => [
+                styles.continueButton,
+                {
+                  backgroundColor: colors.actionPrimary,
+                  opacity: !isValid ? 0.4 : pressed ? 0.85 : 1,
+                },
+              ]}>
+              <Text style={[styles.continueText, { color: colors.actionPrimaryText }]}>Continue</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -232,6 +275,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
   },
+  headerOnboarding: {
+    paddingTop: Spacing.xl,
+    justifyContent: 'center',
+  },
   backButton: {
     width: 36,
     height: 36,
@@ -242,6 +289,10 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: Typography.xl,
     fontWeight: '600',
+  },
+  headerTitleOnboarding: {
+    textAlign: 'center',
+    flexShrink: 1,
   },
   scrollView: {
     flex: 1,
@@ -289,5 +340,19 @@ const styles = StyleSheet.create({
   validationText: {
     fontSize: Typography.sm,
     fontWeight: '500',
+  },
+  footer: {
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+  },
+  continueButton: {
+    height: 50,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  continueText: {
+    fontSize: Typography.base,
+    fontWeight: '600',
   },
 });

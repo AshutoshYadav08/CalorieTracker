@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import { ArrowLeft, LogOut, UserRound } from 'lucide-react-native';
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppText as Text } from '@/components/AppText';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MaxContentWidth, Radius, Spacing, Typography } from '@/constants/theme';
@@ -49,7 +50,7 @@ export default function AccountScreen() {
             {user ? <Text style={[styles.avatarLetter, { color: colors.brandIcon }]}>{String(name ?? user.email ?? 'U').charAt(0).toUpperCase()}</Text> : <UserRound size={26} color={colors.brandIcon} />}
           </View>
           <Text style={[styles.profileTitle, { color: colors.text }]}>
-            {!isReady ? 'Loading account…' : user ? (name ?? 'Signed in with Google') : 'Save your nutrition data'}
+            {!isReady ? 'Loading accountâ€¦' : user ? (name ?? 'Signed in with Google') : 'Save your nutrition data'}
           </Text>
           {user ? (
             <Text style={[styles.email, { color: colors.textSecondary }]}>{user.email}</Text>
@@ -77,11 +78,11 @@ export default function AccountScreen() {
               onPress={handleGoogleSignIn}
               style={({ pressed }) => [styles.googleButton, { backgroundColor: colors.actionPrimary, opacity: pressed || !isReady || isSigningIn || !isConfigured || isExpoGo ? 0.65 : 1 }]}>
               {isSigningIn ? <ActivityIndicator color={colors.actionPrimaryText} /> : <Text style={styles.googleMark}>G</Text>}
-              <Text style={[styles.googleButtonText, { color: colors.actionPrimaryText }]}>{isSigningIn ? 'Connecting…' : isExpoGo ? 'Google sign-in needs a development build' : 'Continue with Google'}</Text>
+              <Text style={[styles.googleButtonText, { color: colors.actionPrimaryText }]}>{isSigningIn ? 'Connectingâ€¦' : isExpoGo ? 'Google sign-in needs a development build' : 'Continue with Google'}</Text>
             </Pressable>
             {isExpoGo ? (
               <Text style={[styles.setupHint, { color: colors.textSecondary }]}>
-                Expo Go cannot receive this app’s Google OAuth redirect. Run the app in a development build to sign in.
+                Expo Go cannot receive this appâ€™s Google OAuth redirect. Run the app in a development build to sign in.
               </Text>
             ) : !isConfigured ? (
               <Text style={[styles.setupHint, { color: colors.textSecondary }]}>

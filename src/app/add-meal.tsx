@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, ArrowRight, Bookmark, Clock, Search } from 'lucide-react-native';
+import { ArrowLeft, ArrowRight, Bookmark, Clock, Plus } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -9,12 +9,13 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppText as Text } from '@/components/AppText';
+import { CustomMealForm } from '@/components/CustomMealForm';
 import { MealCard } from '@/components/MealCard';
 import { SegmentedControl, type SegmentOption } from '@/components/SegmentedControl';
 import { MaxContentWidth, Radius, Spacing, Typography } from '@/constants/theme';
@@ -22,14 +23,19 @@ import { useNutrition } from '@/context/NutritionContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import type { FoodItem } from '@/types/nutrition';
 import { formatEarlierTimestamp, getTodayDateKey } from '@/utils/date';
+import { getFoodEmoji } from '@/utils/nutrition';
 
-type SourceTab = 'saved' | 'earlier';
+type SourceTab = 'saved' | 'earlier' | 'custom';
+
+const DEFAULT_EARLIER_LIMIT = 10;
 
 export default function AddMealScreen() {
   const { colors } = useAppTheme();
-  const { replaceId, initialQuery } = useLocalSearchParams<{
+  const { replaceId, initialQuery, scanMode, scanSource } = useLocalSearchParams<{
     replaceId?: string;
     initialQuery?: string;
+    scanMode?: 'label' | 'food';
+    scanSource?: 'camera' | 'library';
   }>();
   const {
     savedMeals,
@@ -38,14 +44,26 @@ export default function AddMealScreen() {
     addMeal,
     analyzeMealQuery,
     updateMealItems,
+    updateMealName,
     removeSavedMeal,
     activeStatus,
   } = useNutrition();
 
   const [query, setQuery] = useState(() => initialQuery ?? '');
-  const [sourceTab, setSourceTab] = useState<SourceTab>('saved');
+  const [sourceTab, setSourceTab] = useState<SourceTab>(() =>
+    scanMode === 'label' || scanMode === 'food' ? 'custom' : 'saved'
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisItems, setAnalysisItems] = useState<FoodItem[] | null>(null);
+  const [analysisFoodName, setAnalysisFoodName] = useState<string | undefined>();
+  const initialScan = useMemo(() => {
+    if (scanMode !== 'label' && scanMode !== 'food') return undefined;
+    return {
+      mode: scanMode,
+      source: scanSource === 'library' ? 'library' as const : 'camera' as const,
+    };
+  }, [scanMode, scanSource]);
 
   const todayKey = getTodayDateKey();
   const normalizedQuery = query.trim().toLowerCase();
@@ -54,13 +72,18 @@ export default function AddMealScreen() {
     () => [
       {
         key: 'saved',
-        label: 'Saved meals',
+        label: 'Saved foods',
         icon: (color) => <Bookmark size={15} color={color} />,
       },
       {
         key: 'earlier',
         label: 'Added earlier',
         icon: (color) => <Clock size={15} color={color} />,
+      },
+      {
+        key: 'custom',
+        label: 'Custom',
+        icon: (color) => <Plus size={15} color={color} />,
       },
     ],
     []
@@ -74,9 +97,11 @@ export default function AddMealScreen() {
   }, [savedMeals, normalizedQuery]);
 
   const filteredEarlier = useMemo(() => {
-    if (!normalizedQuery) return earlierMeals;
-    return earlierMeals.filter((meal) =>
-      meal.items.some((item) => item.name.toLowerCase().includes(normalizedQuery))
+    if (!normalizedQuery) return earlierMeals.slice(0, DEFAULT_EARLIER_LIMIT);
+    return earlierMeals.filter(
+      (meal) =>
+        meal.name?.toLowerCase().includes(normalizedQuery) ||
+        meal.items.some((item) => item.name.toLowerCase().includes(normalizedQuery))
     );
   }, [earlierMeals, normalizedQuery]);
 
@@ -91,12 +116,12 @@ export default function AddMealScreen() {
         Alert.alert('Could not identify food', analysis.error ?? 'Please enter a food or meal.');
         return;
       }
-      if (replaceId) await updateMealItems(replaceId, analysis.items);
-      else await addMeal(analysis.items, activeStatus);
+      setAnalysisItems(analysis.items);
+      setAnalysisFoodName(analysis.foodName);
+      setSourceTab('custom');
       if (analysis.error) {
         Alert.alert('Some foods were skipped', analysis.error);
       }
-      router.back();
     } catch (error) {
       Alert.alert(
         'Meal analysis failed',
@@ -108,20 +133,57 @@ export default function AddMealScreen() {
     }
   };
 
-  const handleAddTemplate = async (items: FoodItem[]) => {
+  const handleAddTemplate = async (items: FoodItem[], mealName?: string) => {
     if (isSubmitting) return;
     setIsSubmitting(true);
     try {
-      if (replaceId) await updateMealItems(replaceId, items);
-      else await addMeal(items, activeStatus);
+      if (replaceId) {
+        await updateMealItems(replaceId, items);
+        if (mealName) {
+          await updateMealName(
+            replaceId,
+            items.length > 1 ? mealName : undefined,
+            getFoodEmoji(mealName, items[0]?.emoji)
+          );
+        }
+      } else {
+        await addMeal(items, activeStatus, items.length > 1 ? mealName : undefined);
+      }
       router.back();
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const handleCreateCustomMeal = async (items: FoodItem[], foodName?: string) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const foodItems: FoodItem[] = items.map((item) => ({
+        ...item,
+        id: item.id || `custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      }));
+      if (replaceId) {
+        await updateMealItems(replaceId, foodItems);
+        await updateMealName(
+          replaceId,
+          foodItems.length > 1 ? foodName : undefined,
+          foodName ? getFoodEmoji(foodName, foodItems[0]?.emoji) : undefined
+        );
+      } else await addMeal(foodItems, activeStatus, foodItems.length > 1 ? foodName : undefined);
+      router.back();
+    } catch (error) {
+      Alert.alert(
+        'Could not add custom meal',
+        error instanceof Error ? error.message : 'Please try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleRemoveSaved = (savedId: string) => {
-    Alert.alert('Remove Saved Meal', 'Delete this meal from saved meals?', [
+    Alert.alert('Remove Saved Food', 'Delete this food from saved foods?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -154,21 +216,25 @@ export default function AddMealScreen() {
             style={[
               styles.inputWrapper,
               {
-                backgroundColor: colors.background,
-                borderColor: colors.borderStrong,
+                backgroundColor: colors.card,
+                borderColor: colors.consumed,
               },
             ]}>
-            <Search size={18} color={colors.textSecondary} />
             <TextInput
               value={query}
               onChangeText={setQuery}
               placeholder={replaceId ? 'What would you like instead?' : 'What did you eat?'}
               placeholderTextColor={colors.textMuted}
-              autoFocus
+              autoFocus={!initialScan}
+              maxLength={120}
+              multiline
               returnKeyType="done"
               onSubmitEditing={handleSubmitQuery}
               style={[styles.textInput, { color: colors.text }]}
             />
+            <Text style={[styles.characterCount, { color: colors.textMuted }]}>
+              {query.length}/120
+            </Text>
           </View>
 
           <Pressable
@@ -203,7 +269,7 @@ export default function AddMealScreen() {
           <View style={[styles.analysisNotice, { borderColor: colors.border }]}>
             <ActivityIndicator size="small" color={colors.consumed} />
             <Text style={[styles.analysisText, { color: colors.textSecondary }]}>
-              Analyzing meal calories and macros…
+              Analyzing food calories and macros…
             </Text>
           </View>
         ) : null}
@@ -213,7 +279,16 @@ export default function AddMealScreen() {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
-          {sourceTab === 'saved' ? (
+          {sourceTab === 'custom' ? (
+            <CustomMealForm
+              key={analysisItems?.map((item) => item.id).join(':') ?? `scan-${initialScan?.mode ?? 'manual'}`}
+              isSaving={isSubmitting}
+              initialItems={analysisItems ?? undefined}
+              initialMealName={analysisFoodName}
+              initialScan={initialScan}
+              onSave={(items, mealName) => void handleCreateCustomMeal(items, mealName)}
+            />
+          ) : sourceTab === 'saved' ? (
             filteredSaved.length === 0 ? (
               <View
                 style={[
@@ -221,7 +296,7 @@ export default function AddMealScreen() {
                   { backgroundColor: colors.surface, borderColor: colors.border },
                 ]}>
                 <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                  No saved meals match &ldquo;{query.trim()}&rdquo;. Press the arrow button to add
+                  No saved foods match &ldquo;{query.trim()}&rdquo;. Press the arrow button to add
                   it directly.
                 </Text>
               </View>
@@ -244,8 +319,9 @@ export default function AddMealScreen() {
                 { backgroundColor: colors.surface, borderColor: colors.border },
               ]}>
               <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                No earlier meals match &ldquo;{query.trim()}&rdquo;. Press the arrow button to add
-                it directly.
+                {normalizedQuery
+                  ? `No earlier foods match "${query.trim()}". Press the arrow button to add it directly.`
+                  : 'No foods added yet. Foods you log will appear here.'}
               </Text>
             </View>
           ) : (
@@ -253,10 +329,12 @@ export default function AddMealScreen() {
               <MealCard
                 key={entry.id}
                 items={entry.items}
+                mealName={entry.name}
+                mealEmoji={entry.emoji}
                 targets={macroTargets}
                 footerVariant="earlier"
                 timestampLabel={formatEarlierTimestamp(entry.loggedAt, todayKey)}
-                onAdd={() => handleAddTemplate(entry.items)}
+                onAdd={() => handleAddTemplate(entry.items, entry.name)}
               />
             ))
           )}
@@ -292,22 +370,31 @@ const styles = StyleSheet.create({
   },
   inputWrapper: {
     flex: 1,
-    height: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
-    paddingHorizontal: Spacing.md,
+    minHeight: 68,
+    justifyContent: 'center',
+    borderRadius: Radius.md,
+    borderWidth: 1.5,
+    paddingLeft: Spacing.md,
+    paddingRight: Spacing.sm,
+    paddingVertical: Spacing.xs,
   },
   textInput: {
-    flex: 1,
+    minHeight: 40,
     fontSize: Typography.md,
-    height: '100%',
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.md,
+    paddingHorizontal: 0,
+    fontFamily: 'Manrope_400Regular',
+  },
+  characterCount: {
+    position: 'absolute',
+    right: Spacing.md,
+    bottom: Spacing.xs,
+    fontSize: Typography.xs,
   },
   submitButton: {
-    width: 42,
-    height: 42,
+    width: 52,
+    height: 52,
     borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',

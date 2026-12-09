@@ -2,8 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { enqueueCloudSync, flushCloudSync, hasPendingCloudSync } from '@/services/cloudSync';
 import { supabase } from '@/services/supabase';
-import type { DailyGoals, FoodItem, MealAnalysis, MealEntry, MealStatus, SavedMeal } from '@/types/nutrition';
-import { getMealSignature, sumFoodItems } from '@/utils/nutrition';
+import type { DailyGoals, FoodItem, MealAnalysis, MealEntry, MealStatus, NutritionLabelAnalysis, SavedMeal } from '@/types/nutrition';
+import { getFoodEmoji, getMealSignature, normalizeFoodItem, normalizeMealEntry, normalizeSavedMeal, sumAdjustedFoodItems } from '@/utils/nutrition';
 
 const STORAGE_KEYS = {
   MEALS: 'calorie_tracker:v1:meals',
@@ -13,7 +13,12 @@ const STORAGE_KEYS = {
   SYNCED: 'calorie_tracker:v1:cloud_initialized',
 } as const;
 
-const SEED_VERSION = '2';
+const SEED_VERSION = '3';
+const DEFAULT_SAVED_MEAL_IDS = new Set([
+  'saved_paneer_roti',
+  'saved_soy_protein',
+  'saved_dal_bowl',
+]);
 const DEFAULT_MEAL_IDS = new Set([
   'meal_today_consumed_1',
   'meal_today_consumed_2',
@@ -71,12 +76,13 @@ async function readCloudSnapshot(userId: string): Promise<NutritionSnapshot | nu
     settingsResult.data !== null;
   if (!hasRemoteData) return null;
 
-  const cleanedRows = (logsResult.data ?? []).map((row) => ({
+  const originalRows = (logsResult.data ?? []) as { log_date: string; meals: MealEntry[] }[];
+  const cleanedRows = originalRows.map((row) => ({
     ...row,
-    meals: withoutDefaultMeals(row.meals as MealEntry[]),
+    meals: withoutDefaultMeals((row.meals as MealEntry[]).map(normalizeMealEntry)),
   }));
   const changedRows = cleanedRows.filter(
-    (row, index) => row.meals.length !== (logsResult.data?.[index].meals as MealEntry[]).length
+    (row, index) => JSON.stringify(row.meals) !== JSON.stringify(originalRows[index].meals)
   );
   if (changedRows.length > 0) {
     const cleanupResults = await Promise.all(
@@ -97,14 +103,24 @@ async function readCloudSnapshot(userId: string): Promise<NutritionSnapshot | nu
     const cleanupError = cleanupResults.find((result) => result.error)?.error;
     if (cleanupError) throw cleanupError;
   }
+  const savedMeals = (savedResult.data ?? []).map((row) => ({
+    id: row.id,
+    items: (row.items as FoodItem[]).map(normalizeFoodItem),
+    createdAt: row.created_at,
+  }));
+  const changedSavedMeals = savedMeals.filter((meal, index) =>
+    JSON.stringify(meal.items) !== JSON.stringify((savedResult.data ?? [])[index].items)
+  );
+  if (changedSavedMeals.length > 0) {
+    const cleanupResults = await Promise.all(changedSavedMeals.map((meal) =>
+      client.from('saved_meals').update({ items: meal.items }).eq('user_id', userId).eq('id', meal.id)
+    ));
+    const cleanupError = cleanupResults.find((result) => result.error)?.error;
+    if (cleanupError) throw cleanupError;
+  }
   const meals = cleanedRows.flatMap((row) =>
     row.meals.map((meal) => ({ ...meal, dateKey: row.log_date }))
   );
-  const savedMeals = (savedResult.data ?? []).map((row) => ({
-    id: row.id,
-    items: row.items as FoodItem[],
-    createdAt: row.created_at,
-  }));
   const settings = settingsResult.data;
   const goals: DailyGoals = settings
     ? {
@@ -126,8 +142,8 @@ async function getLocalSnapshot(userId = activeUserId): Promise<NutritionSnapsho
     AsyncStorage.getItem(keyForUser(STORAGE_KEYS.GOALS)),
   ]);
   return {
-    meals: meals ? withoutDefaultMeals(JSON.parse(meals) as MealEntry[]) : [],
-    savedMeals: savedMeals ? JSON.parse(savedMeals) : buildDefaultSavedMeals(),
+    meals: meals ? withoutDefaultMeals((JSON.parse(meals) as MealEntry[]).map(normalizeMealEntry)) : [],
+    savedMeals: savedMeals ? (JSON.parse(savedMeals) as SavedMeal[]).map(normalizeSavedMeal) : buildDefaultSavedMeals(),
     goals: goals ? JSON.parse(goals) : DEFAULT_GOALS,
   };
 }
@@ -247,65 +263,13 @@ function createId(prefix: string): string {
 }
 
 function buildDefaultSavedMeals(): SavedMeal[] {
-  const now = new Date().toISOString();
-  return [
-    {
-      id: 'saved_paneer_roti',
-      createdAt: now,
-      items: [
-        {
-          id: 'item_paneer_1',
-          name: 'Paneer (200 g)',
-          calories: 520,
-          carbs: 8,
-          protein: 37,
-          fat: 40,
-        },
-        {
-          id: 'item_roti_1',
-          name: 'Roti (2 rotis)',
-          calories: 240,
-          carbs: 40,
-          protein: 6,
-          fat: 6,
-        },
-      ],
-    },
-    {
-      id: 'saved_soy_protein',
-      createdAt: now,
-      items: [
-        {
-          id: 'item_soy_1',
-          name: 'Nutrabox Soy Protein Chocolate (1 scoop)',
-          calories: 133,
-          carbs: 2.8,
-          protein: 30,
-          fat: 0.2,
-        },
-      ],
-    },
-    {
-      id: 'saved_dal_bowl',
-      createdAt: now,
-      items: [
-        {
-          id: 'item_dal_1',
-          name: 'Dal (1 bowl)',
-          calories: 180,
-          carbs: 25,
-          protein: 10,
-          fat: 3,
-        },
-      ],
-    },
-  ];
+  return [];
 }
 
 const PROTOTYPE_FOOD_CATALOG: (Omit<FoodItem, 'id'> & { keywords: string[] })[] = [
   {
     keywords: ['paneer'],
-    name: 'Paneer (200 g)',
+    name: 'Paneer | 200 g',
     calories: 520,
     carbs: 8,
     protein: 37,
@@ -313,7 +277,7 @@ const PROTOTYPE_FOOD_CATALOG: (Omit<FoodItem, 'id'> & { keywords: string[] })[] 
   },
   {
     keywords: ['roti', 'chapati'],
-    name: 'Roti (2 rotis)',
+    name: 'Roti | 2 rotis',
     calories: 240,
     carbs: 40,
     protein: 6,
@@ -321,7 +285,7 @@ const PROTOTYPE_FOOD_CATALOG: (Omit<FoodItem, 'id'> & { keywords: string[] })[] 
   },
   {
     keywords: ['soy', 'protein', 'shake', 'nutrabox'],
-    name: 'Nutrabox Soy Protein Chocolate (1 scoop)',
+    name: 'Nutrabox Soy Protein Chocolate | 1 scoop',
     calories: 133,
     carbs: 2.8,
     protein: 30,
@@ -329,7 +293,7 @@ const PROTOTYPE_FOOD_CATALOG: (Omit<FoodItem, 'id'> & { keywords: string[] })[] 
   },
   {
     keywords: ['dal', 'lentil'],
-    name: 'Dal (1 bowl)',
+    name: 'Dal | 1 bowl',
     calories: 180,
     carbs: 25,
     protein: 10,
@@ -337,7 +301,7 @@ const PROTOTYPE_FOOD_CATALOG: (Omit<FoodItem, 'id'> & { keywords: string[] })[] 
   },
   {
     keywords: ['egg', 'eggs'],
-    name: 'Boiled Eggs (2 eggs)',
+    name: 'Boiled Eggs | 2 eggs',
     calories: 155,
     carbs: 1.1,
     protein: 13,
@@ -345,7 +309,7 @@ const PROTOTYPE_FOOD_CATALOG: (Omit<FoodItem, 'id'> & { keywords: string[] })[] 
   },
   {
     keywords: ['banana'],
-    name: 'Banana (1 medium)',
+    name: 'Banana | 1 medium',
     calories: 105,
     carbs: 27,
     protein: 1.3,
@@ -353,7 +317,7 @@ const PROTOTYPE_FOOD_CATALOG: (Omit<FoodItem, 'id'> & { keywords: string[] })[] 
   },
   {
     keywords: ['rice'],
-    name: 'Steamed Rice (1 cup)',
+    name: 'Steamed Rice | 1 cup',
     calories: 205,
     carbs: 45,
     protein: 4.3,
@@ -361,7 +325,7 @@ const PROTOTYPE_FOOD_CATALOG: (Omit<FoodItem, 'id'> & { keywords: string[] })[] 
   },
   {
     keywords: ['oats', 'oatmeal'],
-    name: 'Oats & Milk (1 bowl)',
+    name: 'Oats & Milk | 1 bowl',
     calories: 260,
     carbs: 42,
     protein: 11,
@@ -369,7 +333,7 @@ const PROTOTYPE_FOOD_CATALOG: (Omit<FoodItem, 'id'> & { keywords: string[] })[] 
   },
   {
     keywords: ['chicken'],
-    name: 'Grilled Chicken Breast (150 g)',
+    name: 'Grilled Chicken Breast | 150 g',
     calories: 248,
     carbs: 0,
     protein: 46,
@@ -381,14 +345,26 @@ async function readJson<T>(key: string, fallback: T): Promise<T> {
   try {
     const raw = await AsyncStorage.getItem(storageKey(key));
     if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    const parsed = JSON.parse(raw);
+    if (key === STORAGE_KEYS.MEALS) {
+      return (parsed as MealEntry[]).map(normalizeMealEntry) as T;
+    }
+    if (key === STORAGE_KEYS.SAVED_MEALS) {
+      return (parsed as SavedMeal[]).map(normalizeSavedMeal) as T;
+    }
+    return parsed as T;
   } catch {
     return fallback;
   }
 }
 
 async function writeJson<T>(key: string, value: T): Promise<void> {
-  await AsyncStorage.setItem(storageKey(key), JSON.stringify(value));
+  const normalized = key === STORAGE_KEYS.MEALS
+    ? (value as MealEntry[]).map(normalizeMealEntry)
+    : key === STORAGE_KEYS.SAVED_MEALS
+      ? (value as SavedMeal[]).map(normalizeSavedMeal)
+      : value;
+  await AsyncStorage.setItem(storageKey(key), JSON.stringify(normalized));
 }
 
 async function ensureSeeded(): Promise<void> {
@@ -397,8 +373,21 @@ async function ensureSeeded(): Promise<void> {
 
   if (seeded === '1') {
     const currentMeals = await readJson<MealEntry[]>(STORAGE_KEYS.MEALS, []);
-    await writeJson(STORAGE_KEYS.MEALS, withoutDefaultMeals(currentMeals));
-    await AsyncStorage.setItem(storageKey(STORAGE_KEYS.SEEDED), SEED_VERSION);
+    const currentSavedMeals = await readJson<SavedMeal[]>(STORAGE_KEYS.SAVED_MEALS, []);
+    await Promise.all([
+      writeJson(STORAGE_KEYS.MEALS, withoutDefaultMeals(currentMeals)),
+      writeJson(STORAGE_KEYS.SAVED_MEALS, currentSavedMeals.filter((meal) => !DEFAULT_SAVED_MEAL_IDS.has(meal.id))),
+      AsyncStorage.setItem(storageKey(STORAGE_KEYS.SEEDED), SEED_VERSION),
+    ]);
+    return;
+  }
+
+  if (seeded === '2') {
+    const currentSavedMeals = await readJson<SavedMeal[]>(STORAGE_KEYS.SAVED_MEALS, []);
+    await Promise.all([
+      writeJson(STORAGE_KEYS.SAVED_MEALS, currentSavedMeals.filter((meal) => !DEFAULT_SAVED_MEAL_IDS.has(meal.id))),
+      AsyncStorage.setItem(storageKey(STORAGE_KEYS.SEEDED), SEED_VERSION),
+    ]);
     return;
   }
 
@@ -468,9 +457,14 @@ export const nutritionApi = {
       }
 
       const accountSeeded = await AsyncStorage.getItem(storageKey(STORAGE_KEYS.SEEDED));
+      if (accountSeeded === '1' || accountSeeded === '2') await ensureSeeded();
       if (!accountSeeded) {
         activeUserId = null;
-        const guestSeeded = await AsyncStorage.getItem(storageKey(STORAGE_KEYS.SEEDED));
+        let guestSeeded = await AsyncStorage.getItem(storageKey(STORAGE_KEYS.SEEDED));
+        if (guestSeeded === '1' || guestSeeded === '2') {
+          await ensureSeeded();
+          guestSeeded = await AsyncStorage.getItem(storageKey(STORAGE_KEYS.SEEDED));
+        }
         const guestSnapshot = guestSeeded ? await getLocalSnapshot(null) : null;
         activeUserId = userId;
         if (guestSnapshot) await importSnapshot(guestSnapshot);
@@ -540,7 +534,8 @@ export const nutritionApi = {
       if (totals[entry.dateKey] === null) totals[entry.dateKey] = 0;
       if (entry.status === 'consumed') {
         const portion = Math.min(100, Math.max(1, entry.portionPercent ?? 100)) / 100;
-        totals[entry.dateKey] = (totals[entry.dateKey] ?? 0) + sumFoodItems(entry.items).calories * portion;
+        const quantity = Math.max(0, entry.quantityMultiplier ?? 1);
+        totals[entry.dateKey] = (totals[entry.dateKey] ?? 0) + sumAdjustedFoodItems(entry.items).calories * portion * quantity;
       }
     }
     return totals;
@@ -551,21 +546,22 @@ export const nutritionApi = {
     return readJson<SavedMeal[]>(STORAGE_KEYS.SAVED_MEALS, []);
   },
 
-  async getEarlierMeals(excludeDateKey?: string): Promise<MealEntry[]> {
+  async getEarlierMeals(limit?: number): Promise<MealEntry[]> {
     await ensureSeeded();
-    const meals = await readJson<MealEntry[]>(STORAGE_KEYS.MEALS, []);
-    const filtered = meals.filter(
-      (meal) => meal.status === 'consumed' && (!excludeDateKey || meal.dateKey !== excludeDateKey)
+    const meals = withoutDefaultMeals(await readJson<MealEntry[]>(STORAGE_KEYS.MEALS, []));
+    const sorted = [...meals].sort(
+      (a, b) =>
+        new Date(b.createdAt ?? b.loggedAt).getTime() -
+        new Date(a.createdAt ?? a.loggedAt).getTime()
     );
-    return filtered.sort(
-      (a, b) => new Date(b.loggedAt).getTime() - new Date(a.loggedAt).getTime()
-    );
+    return typeof limit === 'number' ? sorted.slice(0, limit) : sorted;
   },
 
   async addMealEntry(params: {
     dateKey: string;
     status: MealStatus;
     items: FoodItem[];
+    name?: string;
   }): Promise<MealEntry> {
     await ensureSeeded();
     const meals = await readJson<MealEntry[]>(STORAGE_KEYS.MEALS, []);
@@ -574,12 +570,15 @@ export const nutritionApi = {
       id: createId('food'),
     }));
 
+    const nowIso = new Date().toISOString();
     const newEntry: MealEntry = {
       id: createId('meal'),
       dateKey: params.dateKey,
       status: params.status,
       items: clonedItems,
-      loggedAt: new Date().toISOString(),
+      loggedAt: nowIso,
+      createdAt: nowIso,
+      ...(params.name?.trim() ? { name: params.name.trim(), emoji: getFoodEmoji(params.name.trim()) } : {}),
     };
 
     const nextMeals = [newEntry, ...meals];
@@ -615,11 +614,51 @@ export const nutritionApi = {
     if (!data || !Array.isArray(data.foods)) {
       throw new Error('The meal analysis returned an invalid response. Please try again.');
     }
-    const items = data.foods.map((food: Omit<FoodItem, 'id'>) => ({
+    const items = data.foods.map((food: Omit<FoodItem, 'id'>) => normalizeFoodItem({
       ...food,
       id: createId('food'),
-    })) as FoodItem[];
-    return { items, error: typeof data.error === 'string' ? data.error : null };
+    } as FoodItem));
+    return {
+      items,
+      foodName: typeof data.foodName === 'string' ? data.foodName : undefined,
+      error: typeof data.error === 'string' ? data.error : null,
+    };
+  },
+
+  async analyzeNutritionLabel(imageBase64: string, mimeType = 'image/jpeg'): Promise<NutritionLabelAnalysis> {
+    if (!supabase) {
+      throw new Error('Supabase is not configured. Add the Supabase URL and anon key first.');
+    }
+    const { data, error } = await supabase.functions.invoke('analyze-nutrition-label', {
+      body: { imageBase64, mimeType },
+    });
+    if (error) throw new Error(error.message || 'Could not read the nutrition label.');
+    if (!data || typeof data.found !== 'boolean') {
+      throw new Error('The nutrition label scan returned an invalid response. Please try again.');
+    }
+    return data as NutritionLabelAnalysis;
+  },
+
+  async analyzeFoodPhoto(imageBase64: string, mimeType = 'image/jpeg'): Promise<MealAnalysis> {
+    if (!supabase) {
+      throw new Error('Supabase is not configured. Add the Supabase URL and anon key first.');
+    }
+    const { data, error } = await supabase.functions.invoke('analyze-food-photo', {
+      body: { imageBase64, mimeType },
+    });
+    if (error) throw new Error(error.message || 'Could not analyze the food photo.');
+    if (!data || !Array.isArray(data.foods)) {
+      throw new Error('The food photo scan returned an invalid response. Please try again.');
+    }
+    const items = data.foods.map((food: Omit<FoodItem, 'id'>) => normalizeFoodItem({
+      ...food,
+      id: createId('food'),
+    } as FoodItem));
+    return {
+      items,
+      foodName: typeof data.foodName === 'string' ? data.foodName : undefined,
+      error: typeof data.error === 'string' ? data.error : null,
+    };
   },
 
   async getMealById(entryId: string): Promise<MealEntry | null> {
@@ -653,11 +692,13 @@ export const nutritionApi = {
     return this.updateMealItems(entryId, items);
   },
 
-  async updateMealName(entryId: string, name: string): Promise<MealEntry | null> {
+  async updateMealName(entryId: string, name?: string, emoji?: string): Promise<MealEntry | null> {
     await ensureSeeded();
     const meals = await readJson<MealEntry[]>(STORAGE_KEYS.MEALS, []);
     const nextMeals = meals.map((meal) =>
-      meal.id === entryId ? { ...meal, name: name.trim() } : meal
+      meal.id === entryId
+        ? { ...meal, name: name?.trim() || undefined, emoji: name?.trim() ? emoji ?? getFoodEmoji(name) : undefined }
+        : meal
     );
     await writeJson(STORAGE_KEYS.MEALS, nextMeals);
     const updatedMeal = nextMeals.find((meal) => meal.id === entryId) ?? null;
@@ -695,8 +736,62 @@ export const nutritionApi = {
     const safePortion = Math.min(100, Math.max(1, Math.round(portionPercent)));
     const meals = await readJson<MealEntry[]>(STORAGE_KEYS.MEALS, []);
     const nextMeals = meals.map((meal) =>
-      meal.id === entryId ? { ...meal, portionPercent: safePortion } : meal
+      meal.id === entryId
+        ? { ...meal, portionPercent: safePortion, quantityMultiplier: undefined }
+        : meal
     );
+    await writeJson(STORAGE_KEYS.MEALS, nextMeals);
+    const updatedMeal = nextMeals.find((meal) => meal.id === entryId) ?? null;
+    if (updatedMeal) {
+      await persistCloudDay(
+        updatedMeal.dateKey,
+        nextMeals.filter((meal) => meal.dateKey === updatedMeal.dateKey)
+      );
+    }
+    return updatedMeal;
+  },
+
+  async updateMealQuantity(entryId: string, quantityMultiplier: number): Promise<MealEntry | null> {
+    await ensureSeeded();
+    const safeQuantity = Number.isFinite(quantityMultiplier)
+      ? Math.min(100, Math.max(0.1, quantityMultiplier))
+      : 1;
+    const meals = await readJson<MealEntry[]>(STORAGE_KEYS.MEALS, []);
+    const nextMeals = meals.map((meal) =>
+      meal.id === entryId
+        ? { ...meal, portionPercent: undefined, quantityMultiplier: safeQuantity }
+        : meal
+    );
+    await writeJson(STORAGE_KEYS.MEALS, nextMeals);
+    const updatedMeal = nextMeals.find((meal) => meal.id === entryId) ?? null;
+    if (updatedMeal) {
+      await persistCloudDay(
+        updatedMeal.dateKey,
+        nextMeals.filter((meal) => meal.dateKey === updatedMeal.dateKey)
+      );
+    }
+    return updatedMeal;
+  },
+
+  async updateMealItemAmount(
+    entryId: string,
+    itemId: string,
+    mode: 'serving' | 'quantity',
+    value: number
+  ): Promise<MealEntry | null> {
+    await ensureSeeded();
+    const safeValue = Number.isFinite(value)
+      ? mode === 'serving'
+        ? Math.min(100, Math.max(1, Math.round(value)))
+        : Math.min(100, Math.max(0.1, value))
+      : mode === 'serving' ? 100 : 1;
+    const meals = await readJson<MealEntry[]>(STORAGE_KEYS.MEALS, []);
+    const nextMeals = meals.map((meal) => meal.id !== entryId ? meal : {
+      ...meal,
+      items: meal.items.map((item) => item.id !== itemId ? item : mode === 'serving'
+        ? { ...item, portionPercent: safeValue, quantityMultiplier: undefined }
+        : { ...item, portionPercent: undefined, quantityMultiplier: safeValue }),
+    });
     await writeJson(STORAGE_KEYS.MEALS, nextMeals);
     const updatedMeal = nextMeals.find((meal) => meal.id === entryId) ?? null;
     if (updatedMeal) {

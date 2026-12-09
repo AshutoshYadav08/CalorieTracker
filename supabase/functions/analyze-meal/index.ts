@@ -12,25 +12,26 @@ const corsHeaders = {
 const responseSchema = {
   type: 'object',
   properties: {
+    foodName: { type: 'string' },
     foods: {
       type: 'array',
       items: {
         type: 'object',
         properties: {
           name: { type: 'string' },
+          emoji: { type: 'string' },
           calories: { type: 'number' },
           fat: { type: 'number' },
           protein: { type: 'number' },
           carbs: { type: 'number' },
-          quantity: { type: 'string' },
         },
-        required: ['name', 'calories', 'fat', 'protein', 'carbs', 'quantity'],
+        required: ['name', 'emoji', 'calories', 'fat', 'protein', 'carbs'],
         additionalProperties: false,
       },
     },
     error: { type: ['string', 'null'] },
   },
-  required: ['foods', 'error'],
+  required: ['foodName', 'foods', 'error'],
   additionalProperties: false,
 };
 
@@ -38,8 +39,11 @@ const instructions = `You are a food nutrition analysis engine. Identify each in
 
 Rules:
 - Return each food separately, including foods in combination meals. Never combine multiple foods into one entry.
-- Honor quantities and serving sizes stated by the user. If none are given, choose a reasonable common serving and state it in quantity.
+- Suggest one concise complete food name in foodName when the query contains multiple foods (for example, "Chicken rice bowl"). Leave foodName empty for a single food; the app will use that item's name.
+- Honor quantities and serving sizes stated by the user. If none are given, choose a reasonable common serving.
+- Include each serving or quantity in the item's name after a vertical bar, such as "Milk | 250 ml". Nutrition values must match the serving written after the bar.
 - Use appropriate units such as grams, pieces, cups, bowls, or tablespoons. Include an approximate gram weight when practical.
+- Include an "emoji" field with one food-appropriate emoji for each item. Choose the most recognizable emoji for that specific food (for example, 🍎 for an apple, 🍚 for rice, 🥚 for eggs, 🥛 for milk, or 🥗 for salad). Use 🍽️ only when no specific food emoji reasonably fits. Return the emoji only, with no words.
 - Estimate realistic values from standard food composition data. Calories are kcal; fat, protein, and carbs are grams. Numbers must be non-negative.
 - Do not omit identifiable foods. If some foods cannot be identified, include the identifiable foods and explain which were skipped in error.
 - Do not guess if a food cannot be identified or its nutrition cannot reasonably be estimated. If none can be identified, foods must be empty and error must explain that.

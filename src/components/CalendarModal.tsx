@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppText as Text } from '@/components/AppText';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 
 import { MaxContentWidth, Radius, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/context/ThemeContext';

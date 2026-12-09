@@ -33,12 +33,14 @@ interface NutritionContextValue {
   isLoading: boolean;
   dataRevision: number;
   weeklyConsumedCalories: Record<string, number | null>;
-  addMeal: (items: FoodItem[], statusOverride?: MealStatus) => Promise<void>;
+  addMeal: (items: FoodItem[], statusOverride?: MealStatus, name?: string) => Promise<void>;
   analyzeMealQuery: (query: string) => Promise<MealAnalysis>;
   updateMealItems: (entryId: string, items: FoodItem[]) => Promise<void>;
-  updateMealName: (entryId: string, name: string) => Promise<void>;
+  updateMealName: (entryId: string, name?: string, emoji?: string) => Promise<void>;
   updateMealTime: (entryId: string, time: Date) => Promise<void>;
   updateMealPortion: (entryId: string, portionPercent: number) => Promise<void>;
+  updateMealQuantity: (entryId: string, quantityMultiplier: number) => Promise<void>;
+  updateMealItemAmount: (entryId: string, itemId: string, mode: 'serving' | 'quantity', value: number) => Promise<void>;
   isMealSaved: (items: FoodItem[]) => boolean;
   toggleSavedMeal: (items: FoodItem[]) => Promise<boolean>;
   removeSavedMeal: (savedId: string) => Promise<void>;
@@ -84,7 +86,7 @@ export function NutritionProvider({ children }: { children: React.ReactNode }) {
       nutritionApi.getMealsByDate(dateKey),
       nutritionApi.getDailyGoals(),
       nutritionApi.getSavedMeals(),
-      nutritionApi.getEarlierMeals(dateKey),
+      nutritionApi.getEarlierMeals(),
       nutritionApi.getConsumedCaloriesByDateRange(week[0].dateKey, week[week.length - 1].dateKey),
     ]);
     setMeals(dateMeals);
@@ -154,13 +156,16 @@ export function NutritionProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addMeal = useCallback(
-    async (items: FoodItem[], statusOverride?: MealStatus) => {
+    async (items: FoodItem[], statusOverride?: MealStatus, name?: string) => {
       const status = statusOverride ?? activeStatus;
-      await nutritionApi.addMealEntry({
+      const created = await nutritionApi.addMealEntry({
         dateKey: selectedDate,
         status,
         items,
+        name,
       });
+      setMeals((prev) => [created, ...prev]);
+      setEarlierMeals((prev) => [created, ...prev.filter((meal) => meal.id !== created.id)]);
       await loadForDate(selectedDate);
     },
     [activeStatus, selectedDate, loadForDate]
@@ -184,10 +189,8 @@ export function NutritionProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateMealName = useCallback(
-    async (entryId: string, name: string) => {
-      const trimmed = name.trim();
-      if (!trimmed) return;
-      await nutritionApi.updateMealName(entryId, trimmed);
+    async (entryId: string, name?: string, emoji?: string) => {
+      await nutritionApi.updateMealName(entryId, name?.trim() || undefined, emoji);
       await loadForDate(selectedDate);
     },
     [selectedDate, loadForDate]
@@ -204,6 +207,22 @@ export function NutritionProvider({ children }: { children: React.ReactNode }) {
   const updateMealPortion = useCallback(
     async (entryId: string, portionPercent: number) => {
       await nutritionApi.updateMealPortion(entryId, portionPercent);
+      await loadForDate(selectedDate);
+    },
+    [selectedDate, loadForDate]
+  );
+
+  const updateMealQuantity = useCallback(
+    async (entryId: string, quantityMultiplier: number) => {
+      await nutritionApi.updateMealQuantity(entryId, quantityMultiplier);
+      await loadForDate(selectedDate);
+    },
+    [selectedDate, loadForDate]
+  );
+
+  const updateMealItemAmount = useCallback(
+    async (entryId: string, itemId: string, mode: 'serving' | 'quantity', value: number) => {
+      await nutritionApi.updateMealItemAmount(entryId, itemId, mode, value);
       await loadForDate(selectedDate);
     },
     [selectedDate, loadForDate]
@@ -299,6 +318,8 @@ export function NutritionProvider({ children }: { children: React.ReactNode }) {
       updateMealName,
       updateMealTime,
       updateMealPortion,
+      updateMealQuantity,
+      updateMealItemAmount,
       isMealSaved,
       toggleSavedMeal,
       removeSavedMeal,
@@ -329,6 +350,8 @@ export function NutritionProvider({ children }: { children: React.ReactNode }) {
       updateMealName,
       updateMealTime,
       updateMealPortion,
+      updateMealQuantity,
+      updateMealItemAmount,
       isMealSaved,
       toggleSavedMeal,
       removeSavedMeal,

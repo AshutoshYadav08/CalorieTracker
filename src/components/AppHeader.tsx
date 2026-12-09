@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, Menu } from 'lucide-react-native';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppText as Text } from '@/components/AppText';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Radius, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/context/ThemeContext';
@@ -29,7 +30,7 @@ export function AppHeader({
         accessibilityRole="button"
         accessibilityLabel="Open navigation menu"
         hitSlop={8}
-        style={({ pressed }) => [styles.iconButton, { opacity: pressed ? 0.65 : 1 }]}>
+        style={({ pressed }) => [styles.iconButton, { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.65 : 1 }]}>
         <Menu size={22} color={colors.text} strokeWidth={2} />
       </Pressable>
 
@@ -38,7 +39,7 @@ export function AppHeader({
         accessibilityRole="button"
         accessibilityLabel="Select date"
         hitSlop={8}
-        style={({ pressed }) => [styles.dateButton, { opacity: pressed ? 0.7 : 1 }]}>
+        style={({ pressed }) => [styles.dateButton, { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}>
         <Text style={[styles.dateText, { color: colors.text }]}>
           {formatHeaderDate(selectedDate)}{relativeDayLabel ? ` (${relativeDayLabel})` : ''}
         </Text>
@@ -68,14 +69,16 @@ const styles = StyleSheet.create({
     borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
   },
   dateButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     borderRadius: Radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   dateText: {
     fontSize: Typography.lg,

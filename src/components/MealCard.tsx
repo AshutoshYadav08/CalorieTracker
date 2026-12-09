@@ -1,6 +1,7 @@
-import { Bookmark, Check, MoreVertical, PieChart, Plus } from 'lucide-react-native';
+import { Bookmark, Check, ChevronDown, ChevronUp, MoreVertical, Plus, Salad } from 'lucide-react-native';
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppText as Text } from '@/components/AppText';
+import { Pressable, StyleSheet, Text as NativeText, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -18,6 +19,7 @@ import {
   computePercentage,
   formatMacroValue,
   formatNumber,
+  getFoodEmoji,
   sumFoodItems,
   scaleMacroTotals,
 } from '@/utils/nutrition';
@@ -30,12 +32,15 @@ interface MealCardProps {
   footerVariant: MealCardFooterVariant;
   timestampLabel?: string;
   mealName?: string;
+  mealEmoji?: string;
   portionPercent?: number;
+  quantityMultiplier?: number;
   isChecked?: boolean;
   onTogglePlanned?: () => void;
   onAdd?: () => void;
   onMorePress?: () => void;
   onPortionPress?: () => void;
+  onItemAmountPress?: (item: FoodItem) => void;
   onPressSavedBadge?: () => void;
 }
 
@@ -45,20 +50,30 @@ export function MealCard({
   footerVariant,
   timestampLabel,
   mealName,
-  portionPercent = 100,
+  mealEmoji,
+  portionPercent,
+  quantityMultiplier = 1,
   isChecked = false,
   onTogglePlanned,
   onAdd,
   onMorePress,
   onPortionPress,
+  onItemAmountPress,
   onPressSavedBadge,
 }: MealCardProps) {
   const { colors } = useAppTheme();
-  const portionFactor = Math.min(100, Math.max(1, portionPercent)) / 100;
-  const totals = scaleMacroTotals(sumFoodItems(items), portionPercent);
+  const effectivePortionPercent = portionPercent ?? 100;
+  const portionFactor = (Math.min(100, Math.max(1, effectivePortionPercent)) / 100) * Math.max(0, quantityMultiplier);
+  const adjustedItems = items.map((item) => ({
+    ...item,
+    ...scaleMacroTotals(sumFoodItems([item]), item.portionPercent, item.quantityMultiplier),
+  }));
+  const totals = scaleMacroTotals(sumFoodItems(adjustedItems), effectivePortionPercent, quantityMultiplier);
   const isMultiItem = items.length > 1;
+  const fullMealName = mealName?.trim() || items[0]?.name || '';
 
   const [optimisticChecked, setOptimisticChecked] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const cardOpacity = useSharedValue(1);
@@ -101,6 +116,28 @@ export function MealCard({
   };
 
   const showChecked = isChecked || optimisticChecked;
+  const amountColor = footerVariant === 'planned' ? colors.plannedText : colors.consumed;
+  const renderAmountControl = (
+    itemPortionPercent: number | undefined,
+    itemQuantityMultiplier: number,
+    onPress: () => void,
+    color: string
+  ) => (
+    <Pressable
+      onPress={onPress}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={`Change serving or quantity, currently ${itemQuantityMultiplier !== 1 ? `${itemQuantityMultiplier}x` : itemPortionPercent !== undefined ? `${itemPortionPercent}%` : '1x'}`}
+      style={({ pressed }) => [styles.portionButton, styles.amountControl, { opacity: pressed ? 0.55 : 1 }]}>
+      <Salad size={15} color={color} />
+      <Text style={[styles.portionLabel, { color }]}>
+        {itemQuantityMultiplier !== 1 ? `${itemQuantityMultiplier}x` : itemPortionPercent !== undefined ? `${itemPortionPercent}%` : '1x'}
+      </Text>
+    </Pressable>
+  );
+  const amountControl = onPortionPress
+    ? renderAmountControl(portionPercent, quantityMultiplier, onPortionPress, amountColor)
+    : null;
 
   const summaryColumns = [
     {
@@ -143,33 +180,77 @@ export function MealCard({
         },
         cardAnimatedStyle,
       ]}>
-      {mealName ? <Text style={[styles.mealName, { color: colors.text }]}>{mealName}</Text> : null}
       {isMultiItem ? (
-        <View style={styles.itemsList}>
-          {items.map((item, idx) => (
-            <View key={item.id} style={styles.subItemBlock}>
-              <Text style={[styles.itemName, { color: colors.text }]}>
-                {item.name}{item.quantity ? ` · ${item.quantity}` : ''}
+        <View style={styles.topRow}>
+          <Pressable
+            onPress={() => setIsExpanded((expanded) => !expanded)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: isExpanded }}
+            accessibilityLabel={`${isExpanded ? 'Hide' : 'Show'} details for ${fullMealName}`}
+            style={({ pressed }) => [styles.multiSummaryRow, { flex: 1, opacity: pressed ? 0.75 : 1 }]}
+          >
+            <View style={styles.summaryNameRow}>
+              <NativeText style={styles.foodEmoji}>{getFoodEmoji(fullMealName, mealEmoji ?? items[0]?.emoji)}</NativeText>
+              <Text style={[styles.mealName, styles.summaryMealName, { color: colors.text }]}>
+                {fullMealName}
               </Text>
+            </View>
+            {isExpanded ? (
+              <ChevronUp size={20} color={colors.textSecondary} />
+            ) : (
+              <ChevronDown size={20} color={colors.textSecondary} />
+            )}
+          </Pressable>
+          {amountControl}
+        </View>
+      ) : (
+        <View style={styles.topRow}>
+          <View style={[styles.nameRow, { flex: 1 }]}>
+            <NativeText style={styles.foodEmoji}>{getFoodEmoji(items[0]?.name ?? '', items[0]?.emoji)}</NativeText>
+            <Text style={[styles.itemName, styles.singleItemName, { color: colors.text }]}>
+              {items[0]?.name ?? ''}
+            </Text>
+          </View>
+          {amountControl}
+        </View>
+      )}
+      {isMultiItem && isExpanded ? (
+        <View style={styles.itemsList}>
+          {items.map((item, idx) => {
+            const itemFactor = (Math.min(100, Math.max(1, item.portionPercent ?? 100)) / 100)
+              * Math.max(0, item.quantityMultiplier ?? 1) * portionFactor;
+            return <View key={item.id} style={styles.subItemBlock}>
+              <View style={styles.nameRow}>
+                <NativeText style={styles.foodEmoji}>{getFoodEmoji(item.name, item.emoji)}</NativeText>
+                <Text style={[styles.itemName, styles.expandedItemName, { color: colors.text }]}>
+                  {item.name}
+                </Text>
+                {onItemAmountPress ? renderAmountControl(
+                  item.portionPercent,
+                  item.quantityMultiplier ?? 1,
+                  () => onItemAmountPress(item),
+                  amountColor
+                ) : null}
+              </View>
               <View style={styles.chipsRow}>
                 <View style={[styles.chip, { backgroundColor: colors.chip }]}>
                   <Text style={[styles.chipText, { color: colors.textSecondary }]}>
-                    Calories {formatNumber(item.calories * portionFactor)}
+                    Calories {formatNumber(item.calories * itemFactor)}
                   </Text>
                 </View>
                 <View style={[styles.chip, { backgroundColor: colors.chip }]}>
                   <Text style={[styles.chipText, { color: colors.textSecondary }]}>
-                    Carbs {formatMacroValue(item.carbs * portionFactor, 'g')}
+                    Carbs {formatMacroValue(item.carbs * itemFactor, 'g')}
                   </Text>
                 </View>
                 <View style={[styles.chip, { backgroundColor: colors.chip }]}>
                   <Text style={[styles.chipText, { color: colors.textSecondary }]}>
-                    Protein {formatMacroValue(item.protein * portionFactor, 'g')}
+                    Protein {formatMacroValue(item.protein * itemFactor, 'g')}
                   </Text>
                 </View>
                 <View style={[styles.chip, { backgroundColor: colors.chip }]}>
                   <Text style={[styles.chipText, { color: colors.textSecondary }]}>
-                    Fat {formatMacroValue(item.fat * portionFactor, 'g')}
+                    Fat {formatMacroValue(item.fat * itemFactor, 'g')}
                   </Text>
                 </View>
               </View>
@@ -177,13 +258,9 @@ export function MealCard({
                 <View style={[styles.itemDivider, { backgroundColor: colors.border }]} />
               ) : null}
             </View>
-          ))}
+          })}
         </View>
-      ) : (
-        <Text style={[styles.itemName, { color: colors.text }]}>
-          {items[0]?.name ?? ''}{items[0]?.quantity ? ` · ${items[0].quantity}` : ''}
-        </Text>
-      )}
+      ) : null}
 
       <View style={styles.totalsRow}>
         {summaryColumns.map((col) => {
@@ -206,17 +283,6 @@ export function MealCard({
               {timestampLabel ?? ''}
             </Text>
             <View style={styles.footerActions}>
-              {onPortionPress ? (
-                <Pressable
-                  onPress={onPortionPress}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Change portion, currently ${portionPercent}%`}
-                  style={({ pressed }) => [styles.portionButton, { opacity: pressed ? 0.55 : 1 }]}>
-                  <PieChart size={15} color={colors.consumed} />
-                  <Text style={[styles.portionLabel, { color: colors.consumed }]}>{portionPercent}%</Text>
-                </Pressable>
-              ) : null}
               <Pressable
                 onPress={onMorePress}
                 hitSlop={8}
@@ -252,17 +318,6 @@ export function MealCard({
               </Pressable>
             </Animated.View>
             <View style={styles.footerActions}>
-              {onPortionPress ? (
-                <Pressable
-                  onPress={onPortionPress}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Change portion, currently ${portionPercent}%`}
-                  style={({ pressed }) => [styles.portionButton, { opacity: pressed ? 0.55 : 1 }]}>
-                  <PieChart size={15} color={colors.plannedText} />
-                  <Text style={[styles.portionLabel, { color: colors.plannedText }]}>{portionPercent}%</Text>
-                </Pressable>
-              ) : null}
               <Pressable
                 onPress={onMorePress}
                 hitSlop={8}
@@ -281,7 +336,7 @@ export function MealCard({
               onPress={onPressSavedBadge}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Remove from saved meals"
+              accessibilityLabel="Remove from saved foods"
               style={({ pressed }) => [styles.savedBadge, { opacity: pressed ? 0.6 : 1 }]}>
               <Bookmark size={15} color={colors.textSecondary} />
               <Text style={[styles.footerMeta, { color: colors.textSecondary }]}>Saved</Text>
@@ -332,6 +387,35 @@ const styles = StyleSheet.create({
   },
   itemsList: {
     gap: Spacing.md,
+  },
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.md },
+  multiSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+  },
+  summaryNameRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  summaryMealName: {
+    flex: 1,
+    flexShrink: 1,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    minWidth: 0,
+  },
+  singleItemName: { flex: 1, flexShrink: 1, minWidth: 0 },
+  expandedItemName: { flex: 1, flexShrink: 1 },
+  foodEmoji: {
+    fontSize: 16,
+    lineHeight: 20,
   },
   subItemBlock: {
     gap: Spacing.sm,
@@ -394,6 +478,7 @@ const styles = StyleSheet.create({
   },
   footerActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   portionButton: { minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
+  amountControl: { flexShrink: 0 },
   portionLabel: { fontSize: Typography.xs, fontWeight: '700' },
   checkbox: {
     width: 22,

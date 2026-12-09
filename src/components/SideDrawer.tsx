@@ -2,14 +2,15 @@ import {
   BarChart2,
   Activity,
   Flag,
-  Flame,
   Moon,
   Sun,
   User,
   Cloud,
 } from 'lucide-react-native';
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppLogo } from '@/components/AppLogo';
+import { AppText as Text } from '@/components/AppText';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Radius, Spacing, Typography } from '@/constants/theme';
@@ -48,9 +49,7 @@ export function SideDrawer({
             },
           ]}>
           <View style={styles.brandRow}>
-            <View style={[styles.brandBadge, { backgroundColor: colors.brandBg }]}>
-              <Flame size={18} color={colors.brandIcon} fill={colors.brandIcon} />
-            </View>
+            <AppLogo size={40} />
             <Text style={[styles.brandTitle, { color: colors.text }]}>Calorie Tracker</Text>
           </View>
 
@@ -177,13 +176,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.md,
     paddingVertical: Spacing.sm,
-  },
-  brandBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: Radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   brandTitle: {
     fontSize: Typography.lg,

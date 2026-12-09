@@ -3,12 +3,12 @@ import {
   BookmarkPlus,
   Clock,
   RefreshCw,
-  SlidersHorizontal,
   SquarePen,
   Trash2,
 } from 'lucide-react-native';
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppText as Text } from '@/components/AppText';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 
 import { MaxContentWidth, Radius, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/context/ThemeContext';
@@ -20,7 +20,6 @@ interface MealOptionsModalProps {
   onClose: () => void;
   onEditMeal: (entry: MealEntry) => void;
   onReplaceMeal: (entry: MealEntry) => void;
-  onAdjustMacros: (entry: MealEntry) => void;
   onToggleSaved: (entry: MealEntry) => void;
   onDeleteMeal: (entry: MealEntry) => void;
   onMoveToPlanned: (entry: MealEntry) => void;
@@ -33,7 +32,6 @@ export function MealOptionsModal({
   onClose,
   onEditMeal,
   onReplaceMeal,
-  onAdjustMacros,
   onToggleSaved,
   onDeleteMeal,
   onMoveToPlanned,
@@ -48,7 +46,7 @@ export function MealOptionsModal({
   const options = [
     {
       key: 'edit',
-      label: 'Edit Meal Name',
+      label: 'Edit Food Details',
       icon: <SquarePen size={19} color={colors.text} />,
       onPress: () => {
         onClose();
@@ -58,7 +56,7 @@ export function MealOptionsModal({
     },
     {
       key: 'replace',
-      label: 'Replace Meal',
+      label: 'Replace Food',
       icon: <RefreshCw size={19} color={colors.text} />,
       onPress: () => {
         onClose();
@@ -67,18 +65,8 @@ export function MealOptionsModal({
       destructive: false,
     },
     {
-      key: 'adjust',
-      label: 'Adjust Calories & Macros',
-      icon: <SlidersHorizontal size={19} color={colors.text} />,
-      onPress: () => {
-        onClose();
-        onAdjustMacros(entry);
-      },
-      destructive: false,
-    },
-    {
       key: 'saved',
-      label: isSaved ? 'Remove from Saved Meals' : 'Add to Saved Meals',
+      label: isSaved ? 'Remove from Saved Foods' : 'Add to Saved Foods',
       icon: isSaved ? (
         <BookmarkMinus size={19} color={colors.text} />
       ) : (
@@ -92,7 +80,7 @@ export function MealOptionsModal({
     },
     {
       key: 'delete',
-      label: 'Delete Meal',
+      label: 'Delete Food',
       icon: <Trash2 size={19} color={colors.danger} />,
       onPress: () => {
         onClose();

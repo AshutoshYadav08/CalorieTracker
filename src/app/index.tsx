@@ -1,6 +1,7 @@
+import { AppText as Text } from '@/components/AppText';
 import { router, type Href } from 'expo-router';
-import React, { useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Alert, FlatList, PanResponder, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/AppHeader';
@@ -9,18 +10,26 @@ import { MealCard } from '@/components/MealCard';
 import { MealOptionsModal } from '@/components/MealOptionsModal';
 import { MealPortionModal } from '@/components/MealPortionModal';
 import { MealTimeModal } from '@/components/MealTimeModal';
-import { NutritionSummaryCard } from '@/components/NutritionSummaryCard';
+import { NutritionDashboard, type NutritionDashboardHandle } from '@/components/NutritionDashboard';
 import { QuickInputBar } from '@/components/QuickInputBar';
-import { SegmentedControl, type SegmentOption } from '@/components/SegmentedControl';
+import type { SegmentOption } from '@/components/SegmentedControl';
 import { SideDrawer } from '@/components/SideDrawer';
 import { WeekDayStrip } from '@/components/WeekDayStrip';
 import { MaxContentWidth, Radius, Spacing, Typography } from '@/constants/theme';
 import { useNutrition } from '@/context/NutritionContext';
 import { useAppTheme } from '@/context/ThemeContext';
-import type { MealEntry, MealStatus } from '@/types/nutrition';
+import type { FoodItem, MealEntry, MealStatus } from '@/types/nutrition';
 import { formatTimeLabel } from '@/utils/date';
+import { useGoalsOnboardingDone } from '@/services/onboarding';
+import { Redirect } from 'expo-router';
 
-export default function HomeScreen() {
+const EMPTY_MEALS: MealEntry[] = [];
+const COMPACT_DASHBOARD_SCROLL_THRESHOLD = 150;
+const EXPAND_DASHBOARD_AT_LIST_TOP = 1;
+const SWIPE_MIN_DISTANCE = 50;
+const SWIPE_MIN_VELOCITY = 0.4;
+
+function HomeContent() {
   const { colors } = useAppTheme();
   const {
     selectedDate,
@@ -36,6 +45,8 @@ export default function HomeScreen() {
     togglePlannedEntry,
     updateMealTime,
     updateMealPortion,
+    updateMealQuantity,
+    updateMealItemAmount,
     deleteMeal,
     isMealSaved,
     toggleSavedMeal,
@@ -47,7 +58,8 @@ export default function HomeScreen() {
   const [optionsEntry, setOptionsEntry] = useState<MealEntry | null>(null);
   const [timeEntry, setTimeEntry] = useState<MealEntry | null>(null);
   const [portionEntry, setPortionEntry] = useState<MealEntry | null>(null);
-  const [isSummaryCompact, setIsSummaryCompact] = useState(false);
+  const [portionItem, setPortionItem] = useState<FoodItem | null>(null);
+  const nutritionDashboardRef = useRef<NutritionDashboardHandle>(null);
   const summaryCompactRef = useRef(false);
 
   const segmentOptions = useMemo<SegmentOption<MealStatus>[]>(
@@ -60,19 +72,43 @@ export default function HomeScreen() {
 
   const displayedMeals = activeStatus === 'consumed' ? consumedMeals : plannedMeals;
 
-  const handleMealsScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+  // Horizontal swipe on the home content switches between Consumed and Planned.
+  const swipeResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dx) > 18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.8,
+        onPanResponderRelease: (_event, gesture) => {
+          const farEnough = Math.abs(gesture.dx) >= SWIPE_MIN_DISTANCE;
+          const fastEnough = Math.abs(gesture.vx) >= SWIPE_MIN_VELOCITY;
+          if (!farEnough && !fastEnough) return;
+          if (gesture.dx < 0 && activeStatus === 'consumed') {
+            setActiveStatus('planned');
+          } else if (gesture.dx > 0 && activeStatus === 'planned') {
+            setActiveStatus('consumed');
+          }
+        },
+      }),
+    [activeStatus, setActiveStatus]
+  );
+
+  const handleMealsScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offset = event.nativeEvent.contentOffset.y;
-    if (!summaryCompactRef.current && offset > 100) {
+    if (!summaryCompactRef.current && offset > COMPACT_DASHBOARD_SCROLL_THRESHOLD) {
       summaryCompactRef.current = true;
-      setIsSummaryCompact(true);
-    } else if (summaryCompactRef.current && offset < 12) {
+      nutritionDashboardRef.current?.setCompact(true);
+    } else if (summaryCompactRef.current && offset <= EXPAND_DASHBOARD_AT_LIST_TOP) {
       summaryCompactRef.current = false;
-      setIsSummaryCompact(false);
+      nutritionDashboardRef.current?.setCompact(false);
     }
+  }, []);
+
+  const handleOpenAddMeal = (initialQuery = '') => {
+    router.push({ pathname: '/add-meal', params: initialQuery ? { initialQuery } : {} });
   };
 
-  const handleOpenAddMeal = () => {
-    router.push('/add-meal');
+  const handleOpenScanner = (scanMode: 'label' | 'food', scanSource: 'camera' | 'library') => {
+    router.push({ pathname: '/add-meal', params: { scanMode, scanSource } });
   };
 
   const handleEditMeal = (entry: MealEntry) => {
@@ -81,7 +117,7 @@ export default function HomeScreen() {
 
   const handleReplaceMeal = (entry: MealEntry) => {
     const previousMealName = entry.name?.trim() || entry.items
-      .map((item) => `${item.name}${item.quantity ? ` ${item.quantity}` : ''}`)
+      .map((item) => item.name)
       .join(' and ');
     router.push({
       pathname: '/add-meal',
@@ -89,16 +125,12 @@ export default function HomeScreen() {
     });
   };
 
-  const handleAdjustMacros = (entry: MealEntry) => {
-    router.push({ pathname: '/adjust-macros', params: { id: entry.id } });
-  };
-
   const handleToggleSaved = async (entry: MealEntry) => {
     await toggleSavedMeal(entry.items);
   };
 
   const handleDeleteMeal = (entry: MealEntry) => {
-    Alert.alert('Delete Meal', 'Are you sure you want to delete this meal?', [
+    Alert.alert('Delete Food', 'Are you sure you want to delete this food entry?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -120,11 +152,61 @@ export default function HomeScreen() {
     setTimeEntry(null);
   };
 
-  const handleSaveMealPortion = async (portionPercent: number) => {
+  const handleSaveMealPortion = async (mode: 'serving' | 'quantity', value: number, itemId?: string) => {
     if (!portionEntry) return;
-    await updateMealPortion(portionEntry.id, portionPercent);
+    if (itemId) await updateMealItemAmount(portionEntry.id, itemId, mode, value);
+    else if (mode === 'serving') await updateMealPortion(portionEntry.id, value);
+    else await updateMealQuantity(portionEntry.id, value);
     setPortionEntry(null);
+    setPortionItem(null);
   };
+
+  const renderMealCard = useCallback(
+    ({ item: entry }: { item: MealEntry }) => (
+      <MealCard
+        items={entry.items}
+        portionPercent={entry.portionPercent}
+        quantityMultiplier={entry.quantityMultiplier ?? 1}
+        mealName={entry.name}
+        mealEmoji={entry.emoji}
+        targets={macroTargets}
+        footerVariant={activeStatus}
+        timestampLabel={activeStatus === 'consumed' ? formatTimeLabel(entry.loggedAt) : undefined}
+        onTogglePlanned={() => togglePlannedEntry(entry.id)}
+        onMorePress={() => setOptionsEntry(entry)}
+        onPortionPress={() => {
+          setPortionEntry(entry);
+          setPortionItem(null);
+        }}
+        onItemAmountPress={(foodItem) => {
+          setPortionEntry(entry);
+          setPortionItem(foodItem);
+        }}
+      />
+    ),
+    [activeStatus, macroTargets, togglePlannedEntry]
+  );
+  const keyExtractor = useCallback((entry: MealEntry) => entry.id, []);
+
+  const emptyMealsComponent = useMemo(
+    () => (
+      <View
+        style={[
+          styles.emptyCard,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}>
+        <Text style={[styles.emptyTitle, { color: colors.text }]}>
+          {isLoading ? 'Loading food...' : `No ${activeStatus} food entries for this day`}
+        </Text>
+        {!isLoading ? (
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+            Tap the input box below to log or plan food.
+          </Text>
+        ) : null}
+      </View>
+    ),
+    [activeStatus, colors, isLoading]
+  );
 
   return (
     <SafeAreaView
@@ -145,69 +227,39 @@ export default function HomeScreen() {
           dailyCalorieTarget={macroTargets.calories}
         />
 
-        <View style={styles.dashboard}>
-          <NutritionSummaryCard
+        <View style={styles.swipeArea} {...swipeResponder.panHandlers}>
+          <NutritionDashboard
+            ref={nutritionDashboardRef}
             consumed={consumedTotals}
             planned={plannedTotals}
             targets={macroTargets}
-            compact={isSummaryCompact}
-            compactStatus={activeStatus}
+            activeStatus={activeStatus}
+            options={segmentOptions}
+            onStatusChange={setActiveStatus}
           />
 
-          <SegmentedControl
-            options={segmentOptions}
-            value={activeStatus}
-            onChange={setActiveStatus}
-            compact
+          <FlatList
+            data={isLoading ? EMPTY_MEALS : displayedMeals}
+            keyExtractor={keyExtractor}
+            renderItem={renderMealCard}
+            ListEmptyComponent={emptyMealsComponent}
+            style={styles.scrollView}
+            contentContainerStyle={styles.scrollContent}
+            onScroll={handleMealsScroll}
+            scrollEventThrottle={16}
+            showsVerticalScrollIndicator={false}
+            initialNumToRender={8}
+            maxToRenderPerBatch={8}
+            windowSize={7}
+            updateCellsBatchingPeriod={40}
           />
         </View>
 
-        <FlatList
-          data={isLoading ? [] : displayedMeals}
-          keyExtractor={(entry) => entry.id}
-          renderItem={({ item: entry }) => (
-            <MealCard
-              items={entry.items}
-              portionPercent={entry.portionPercent ?? 100}
-              mealName={entry.name}
-              targets={macroTargets}
-              footerVariant={activeStatus}
-              timestampLabel={
-                activeStatus === 'consumed' ? formatTimeLabel(entry.loggedAt) : undefined
-              }
-              onTogglePlanned={() => togglePlannedEntry(entry.id)}
-              onMorePress={() => setOptionsEntry(entry)}
-              onPortionPress={() => setPortionEntry(entry)}
-            />
-          )}
-          ListEmptyComponent={(
-            <View
-              style={[
-                styles.emptyCard,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}>
-              <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                {isLoading ? 'Loading meals...' : `No ${activeStatus} meals for this day`}
-              </Text>
-              {!isLoading ? (
-                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                  Tap the input box below to log or plan a meal.
-                </Text>
-              ) : null}
-            </View>
-          )}
-          style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
-          onScroll={handleMealsScroll}
-          scrollEventThrottle={16}
-          showsVerticalScrollIndicator={false}
-          initialNumToRender={8}
-          maxToRenderPerBatch={8}
-          windowSize={7}
-          updateCellsBatchingPeriod={40}
+        <QuickInputBar
+          onPressInput={() => handleOpenAddMeal()}
+          onPressScanLabel={(source) => handleOpenScanner('label', source)}
+          onPressScanFood={(source) => handleOpenScanner('food', source)}
         />
-
-        <QuickInputBar onPressInput={handleOpenAddMeal} onPressAdd={handleOpenAddMeal} />
       </View>
 
       <CalendarModal
@@ -232,7 +284,6 @@ export default function HomeScreen() {
         onClose={() => setOptionsEntry(null)}
         onEditMeal={handleEditMeal}
         onReplaceMeal={handleReplaceMeal}
-        onAdjustMacros={handleAdjustMacros}
         onToggleSaved={handleToggleSaved}
         onDeleteMeal={handleDeleteMeal}
         onMoveToPlanned={handleMoveToPlanned}
@@ -245,9 +296,10 @@ export default function HomeScreen() {
         onSave={handleSaveMealTime}
       />
       <MealPortionModal
-        key={`meal-portion-${portionEntry?.id ?? 'closed'}`}
+        key={`meal-portion-${portionEntry?.id ?? 'closed'}-${portionItem?.id ?? 'food'}`}
         entry={portionEntry}
-        onClose={() => setPortionEntry(null)}
+        item={portionItem}
+        onClose={() => { setPortionEntry(null); setPortionItem(null); }}
         onSave={handleSaveMealPortion}
       />
     </SafeAreaView>
@@ -259,6 +311,9 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
   },
+  swipeArea: {
+    flex: 1,
+  },
   pageContainer: {
     flex: 1,
     width: '100%',
@@ -266,11 +321,6 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
-  },
-  dashboard: {
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.sm,
-    gap: Spacing.sm,
   },
   scrollContent: {
     paddingHorizontal: Spacing.lg,
@@ -287,9 +337,25 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: Typography.base,
     fontWeight: '600',
+    textAlign: 'center',
   },
   emptyText: {
     fontSize: Typography.sm,
     textAlign: 'center',
   },
 });
+
+export default function HomeScreen() {
+  const { colors } = useAppTheme();
+  const goalsDone = useGoalsOnboardingDone();
+
+  if (goalsDone === null) {
+    return <View style={{ flex: 1, backgroundColor: colors.background }} />;
+  }
+
+  if (!goalsDone) {
+    return <Redirect href={{ pathname: '/daily-goals', params: { onboarding: '1' } }} />;
+  }
+
+  return <HomeContent />;
+}

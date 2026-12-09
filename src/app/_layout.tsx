@@ -1,21 +1,21 @@
 import { Stack } from 'expo-router';
+import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { NutritionProvider } from '@/context/NutritionContext';
-import { AuthProvider } from '@/context/AuthContext';
+import { StartupSplash } from '@/components/StartupSplash';
+import { AppFontAssets } from '@/constants/appFonts';
+import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { NutritionProvider, useNutrition } from '@/context/NutritionContext';
 import { AppThemeProvider, useAppTheme } from '@/context/ThemeContext';
 
 SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
   const { resolvedTheme, colors } = useAppTheme();
-
-  useEffect(() => {
-    SplashScreen.hideAsync();
-  }, []);
+  const { isReady: isAuthReady } = useAuth();
+  const { isLoading: isNutritionLoading } = useNutrition();
 
   return (
     <>
@@ -26,11 +26,16 @@ function RootNavigator() {
           contentStyle: { backgroundColor: colors.background },
         }}
       />
+      <StartupSplash isAppReady={isAuthReady && !isNutritionLoading} />
     </>
   );
 }
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts(AppFontAssets);
+
+  if (!fontsLoaded && !fontError) return null;
+
   return (
     <SafeAreaProvider>
       <AppThemeProvider>

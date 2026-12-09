@@ -1,5 +1,77 @@
 import type { DailyGoals, FoodItem, MacroTargets, MacroTotals, MealEntry } from '@/types/nutrition';
 
+type LegacyFoodItem = FoodItem & { quantity?: string };
+
+export function normalizeFoodItem(item: FoodItem): FoodItem {
+  const legacyItem = item as LegacyFoodItem;
+  const { quantity, ...normalized } = legacyItem;
+  const name = normalized.name.trim();
+  const serving = quantity?.trim();
+  const hasCustomQuantity = normalized.quantityMultiplier !== undefined && normalized.quantityMultiplier !== 1;
+  return {
+    ...normalized,
+    name: serving && !name.includes('|') ? `${name} | ${serving}` : name,
+    portionPercent: hasCustomQuantity ? undefined : normalized.portionPercent,
+    quantityMultiplier: hasCustomQuantity ? normalized.quantityMultiplier : undefined,
+  };
+}
+
+export function normalizeMealEntry(entry: MealEntry): MealEntry {
+  const hasCustomQuantity = entry.quantityMultiplier !== undefined && entry.quantityMultiplier !== 1;
+  return {
+    ...entry,
+    portionPercent: hasCustomQuantity ? undefined : entry.portionPercent,
+    quantityMultiplier: hasCustomQuantity ? entry.quantityMultiplier : undefined,
+    items: entry.items.map(normalizeFoodItem),
+  };
+}
+
+export function normalizeSavedMeal(meal: { id: string; items: FoodItem[]; createdAt: string }) {
+  return { ...meal, items: meal.items.map(normalizeFoodItem) };
+}
+
+const FOOD_EMOJI_RULES: [string[], string][] = [
+  [['bun', 'bread', 'roti', 'chapati', 'tortilla', 'pita', 'toast'], '🍞'],
+  [['sauce', 'dressing', 'chutney', 'dip'], '🥣'],
+  [['paneer', 'cheese'], '🧀'],
+  [['burger', 'patty', 'sandwich'], '🍔'],
+  [['lettuce', 'spinach', 'kale', 'cabbage', 'leafy', 'greens'], '🥬'],
+  [['tomato'], '🍅'],
+  [['apple'], '🍎'],
+  [['banana'], '🍌'],
+  [['orange'], '🍊'],
+  [['rice', 'biryani', 'pulao'], '🍚'],
+  [['egg'], '🥚'],
+  [['chicken', 'turkey', 'drumstick'], '🍗'],
+  [['fish', 'salmon', 'tuna'], '🐟'],
+  [['shrimp', 'prawn'], '🍤'],
+  [['milk'], '🥛'],
+  [['yogurt', 'yoghurt', 'curd'], '🥣'],
+  [['dal', 'lentil', 'chana', 'chickpea', 'bean'], '🫘'],
+  [['potato'], '🥔'],
+  [['fry', 'fries'], '🍟'],
+  [['pasta', 'spaghetti'], '🍝'],
+  [['noodle', 'ramen'], '🍜'],
+  [['oat', 'porridge', 'cereal'], '🥣'],
+  [['coffee', 'tea', 'chai'], '☕'],
+  [['juice', 'smoothie'], '🧃'],
+  [['nut', 'almond', 'cashew', 'peanut'], '🥜'],
+  [['cake', 'pastry', 'dessert'], '🍰'],
+  [['chocolate'], '🍫'],
+  [['pizza'], '🍕'],
+  [['soup'], '🍲'],
+];
+
+export function getFoodEmoji(name: string, preferredEmoji?: string): string {
+  if (preferredEmoji && preferredEmoji !== '🍽️') return preferredEmoji;
+
+  const normalizedName = name.toLocaleLowerCase();
+  const match = FOOD_EMOJI_RULES.find(([keywords]) =>
+    keywords.some((keyword) => normalizedName.includes(keyword))
+  );
+  return match?.[1] ?? preferredEmoji ?? '🍽️';
+}
+
 export function sumFoodItems(items: FoodItem[]): MacroTotals {
   return items.reduce<MacroTotals>(
     (acc, item) => ({
@@ -12,8 +84,24 @@ export function sumFoodItems(items: FoodItem[]): MacroTotals {
   );
 }
 
-export function scaleMacroTotals(totals: MacroTotals, portionPercent = 100): MacroTotals {
-  const factor = Math.min(100, Math.max(1, portionPercent)) / 100;
+export function sumAdjustedFoodItems(items: FoodItem[]): MacroTotals {
+  return items.reduce<MacroTotals>(
+    (acc, item) => {
+      const totals = scaleMacroTotals(sumFoodItems([item]), item.portionPercent, item.quantityMultiplier);
+      return {
+        calories: acc.calories + totals.calories,
+        carbs: acc.carbs + totals.carbs,
+        protein: acc.protein + totals.protein,
+        fat: acc.fat + totals.fat,
+      };
+    },
+    { calories: 0, carbs: 0, protein: 0, fat: 0 }
+  );
+}
+
+export function scaleMacroTotals(totals: MacroTotals, portionPercent = 100, quantityMultiplier = 1): MacroTotals {
+  const portionFactor = Math.min(100, Math.max(1, portionPercent)) / 100;
+  const factor = portionFactor * Math.max(0, quantityMultiplier);
   return {
     calories: totals.calories * factor,
     carbs: totals.carbs * factor,
@@ -25,7 +113,7 @@ export function scaleMacroTotals(totals: MacroTotals, portionPercent = 100): Mac
 export function sumMealEntries(entries: MealEntry[]): MacroTotals {
   return entries.reduce<MacroTotals>(
     (acc, entry) => {
-      const entryTotals = scaleMacroTotals(sumFoodItems(entry.items), entry.portionPercent);
+      const entryTotals = scaleMacroTotals(sumAdjustedFoodItems(entry.items), entry.portionPercent, entry.quantityMultiplier);
       return {
         calories: acc.calories + entryTotals.calories,
         carbs: acc.carbs + entryTotals.carbs,

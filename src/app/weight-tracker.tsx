@@ -11,13 +11,14 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppText as Text } from '@/components/AppText';
+import { AppFontFamilies } from '@/constants/appFonts';
 import { MaxContentWidth, Radius, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
@@ -122,7 +123,7 @@ function WeightProgressGraph({
           return (
             <React.Fragment key={`grid-${index}`}>
               <Line x1={left} y1={y} x2={chartWidth - right} y2={y} stroke={colors.border} strokeWidth={1} />
-              <SvgText x={left - 8} y={y + 4} fill={colors.textSecondary} fontSize={10} textAnchor="end">
+              <SvgText x={left - 8} y={y + 4} fill={colors.textSecondary} fontFamily={AppFontFamilies.medium} fontSize={10} textAnchor="end">
                 {weight.toFixed(1)}
               </SvgText>
             </React.Fragment>
@@ -139,7 +140,7 @@ function WeightProgressGraph({
               strokeWidth={1.5}
               strokeDasharray="5 5"
             />
-            <SvgText x={chartWidth - right} y={Math.max(top + 10, targetY - 5)} fill={colors.plannedText} fontSize={10} textAnchor="end">
+            <SvgText x={chartWidth - right} y={Math.max(top + 10, targetY - 5)} fill={colors.plannedText} fontFamily={AppFontFamilies.medium} fontSize={10} textAnchor="end">
               Target
             </SvgText>
           </>
@@ -150,11 +151,11 @@ function WeightProgressGraph({
         {points.map((point) => (
           <Circle key={point.id} cx={point.x} cy={point.y} r={4.5} fill={colors.consumed} stroke={colors.background} strokeWidth={2} />
         ))}
-        <SvgText x={left} y={chartHeight - 8} fill={colors.textSecondary} fontSize={10}>
+        <SvgText x={left} y={chartHeight - 8} fill={colors.textSecondary} fontFamily={AppFontFamilies.medium} fontSize={10}>
           {dateLabel(chronological[0].loggedAt)}
         </SvgText>
         {chronological.length > 1 ? (
-          <SvgText x={chartWidth - right} y={chartHeight - 8} fill={colors.textSecondary} fontSize={10} textAnchor="end">
+          <SvgText x={chartWidth - right} y={chartHeight - 8} fill={colors.textSecondary} fontFamily={AppFontFamilies.medium} fontSize={10} textAnchor="end">
             {dateLabel(chronological[chronological.length - 1].loggedAt)}
           </SvgText>
         ) : null}
