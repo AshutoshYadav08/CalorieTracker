@@ -1,8 +1,9 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Calculator } from 'lucide-react-native';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AdBanner } from '@/components/AdBanner';
 import { MaxContentWidth, Radius, Spacing, Typography } from '@/constants/theme';
 import { useNutrition } from '@/context/NutritionContext';
 import { useAppTheme } from '@/context/ThemeContext';
@@ -36,6 +38,18 @@ export default function DailyGoalsScreen() {
   const [proteinInput, setProteinInput] = useState(String(goals.proteinPercent));
   const [fatInput, setFatInput] = useState(String(goals.fatPercent));
   const [savedNotice, setSavedNotice] = useState(false);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => setIsKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setIsKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -252,6 +266,8 @@ export default function DailyGoalsScreen() {
               <Text style={[styles.continueText, { color: colors.actionPrimaryText }]}>Continue</Text>
             </Pressable>
           </View>
+        ) : !isKeyboardVisible ? (
+          <AdBanner placement="daily_goals" variant="anchored" />
         ) : null}
       </KeyboardAvoidingView>
     </SafeAreaView>

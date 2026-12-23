@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, PanResponder, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AdBanner } from '@/components/AdBanner';
 import { AppHeader } from '@/components/AppHeader';
 import { CalendarModal } from '@/components/CalendarModal';
 import { MealCard } from '@/components/MealCard';
@@ -23,7 +24,12 @@ import { formatTimeLabel } from '@/utils/date';
 import { useGoalsOnboardingDone } from '@/services/onboarding';
 import { Redirect } from 'expo-router';
 
-const EMPTY_MEALS: MealEntry[] = [];
+type HomeFeedItem =
+  | { kind: 'meal'; key: string; entry: MealEntry }
+  | { kind: 'ad'; key: string };
+
+const EMPTY_FEED_ITEMS: HomeFeedItem[] = [];
+const AD_FEED_INTERVAL = 3;
 const COMPACT_DASHBOARD_SCROLL_THRESHOLD = 150;
 const EXPAND_DASHBOARD_AT_LIST_TOP = 1;
 const SWIPE_MIN_DISTANCE = 50;
@@ -161,32 +167,63 @@ function HomeContent() {
     setPortionItem(null);
   };
 
-  const renderMealCard = useCallback(
-    ({ item: entry }: { item: MealEntry }) => (
-      <MealCard
-        items={entry.items}
-        portionPercent={entry.portionPercent}
-        quantityMultiplier={entry.quantityMultiplier ?? 1}
-        mealName={entry.name}
-        mealEmoji={entry.emoji}
-        targets={macroTargets}
-        footerVariant={activeStatus}
-        timestampLabel={activeStatus === 'consumed' ? formatTimeLabel(entry.loggedAt) : undefined}
-        onTogglePlanned={() => togglePlannedEntry(entry.id)}
-        onMorePress={() => setOptionsEntry(entry)}
-        onPortionPress={() => {
-          setPortionEntry(entry);
-          setPortionItem(null);
-        }}
-        onItemAmountPress={(foodItem) => {
-          setPortionEntry(entry);
-          setPortionItem(foodItem);
-        }}
-      />
-    ),
+  const feedItems = useMemo<HomeFeedItem[]>(() => {
+    if (displayedMeals.length === 0) return EMPTY_FEED_ITEMS;
+
+    const items: HomeFeedItem[] = [];
+    displayedMeals.forEach((entry, index) => {
+      items.push({ kind: 'meal', key: entry.id, entry });
+      if ((index + 1) % AD_FEED_INTERVAL === 0) {
+        items.push({
+          kind: 'ad',
+          key: `ad-${selectedDate}-${activeStatus}-${index}`,
+        });
+      }
+    });
+
+    if (displayedMeals.length < AD_FEED_INTERVAL) {
+      items.push({
+        kind: 'ad',
+        key: `ad-${selectedDate}-${activeStatus}-tail`,
+      });
+    }
+
+    return items;
+  }, [activeStatus, displayedMeals, selectedDate]);
+
+  const renderFeedItem = useCallback(
+    ({ item }: { item: HomeFeedItem }) => {
+      if (item.kind === 'ad') {
+        return <AdBanner placement="meal_feed" variant="inline" />;
+      }
+
+      const entry = item.entry;
+      return (
+        <MealCard
+          items={entry.items}
+          portionPercent={entry.portionPercent}
+          quantityMultiplier={entry.quantityMultiplier ?? 1}
+          mealName={entry.name}
+          mealEmoji={entry.emoji}
+          targets={macroTargets}
+          footerVariant={activeStatus}
+          timestampLabel={activeStatus === 'consumed' ? formatTimeLabel(entry.loggedAt) : undefined}
+          onTogglePlanned={() => togglePlannedEntry(entry.id)}
+          onMorePress={() => setOptionsEntry(entry)}
+          onPortionPress={() => {
+            setPortionEntry(entry);
+            setPortionItem(null);
+          }}
+          onItemAmountPress={(foodItem) => {
+            setPortionEntry(entry);
+            setPortionItem(foodItem);
+          }}
+        />
+      );
+    },
     [activeStatus, macroTargets, togglePlannedEntry]
   );
-  const keyExtractor = useCallback((entry: MealEntry) => entry.id, []);
+  const keyExtractor = useCallback((item: HomeFeedItem) => item.key, []);
 
   const emptyMealsComponent = useMemo(
     () => (
@@ -239,9 +276,9 @@ function HomeContent() {
           />
 
           <FlatList
-            data={isLoading ? EMPTY_MEALS : displayedMeals}
+            data={isLoading ? EMPTY_FEED_ITEMS : feedItems}
             keyExtractor={keyExtractor}
-            renderItem={renderMealCard}
+            renderItem={renderFeedItem}
             ListEmptyComponent={emptyMealsComponent}
             style={styles.scrollView}
             contentContainerStyle={styles.scrollContent}

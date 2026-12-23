@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AdBanner } from '@/components/AdBanner';
 import { CalendarModal } from '@/components/CalendarModal';
 import { MaxContentWidth, Radius, Spacing, Typography } from '@/constants/theme';
 import { useNutrition } from '@/context/NutritionContext';
@@ -315,6 +316,8 @@ export default function ProgressReportScreen() {
             )}
           </View>
         </ScrollView>
+
+        <AdBanner placement="progress_report" variant="anchored" />
       </View>
 
       <CalendarModal
